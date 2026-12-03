@@ -80,34 +80,16 @@ def ocr_lines(img_path):
     return lines
 
 
-def get_column_bounds(lines):
-    """Возвращает (left, right) для колонки MY_GROUP по заголовкам групп."""
-    headers = []
+def find_group_x(lines):
+    """Находим X заголовка MY_GROUP."""
     for line in lines:
         m = re.search(r"[ГТ]р\.\s*(\d+\s*-\s*\d+)", line["text"])
         if m:
             name = m.group(1).replace(" ", "")
-            headers.append((line["x0"], name))
-    if not headers:
-        return None, None
-    headers.sort(key=lambda h: h[0])
-    print("Headers sorted by X:")
-    for h in headers:
-        print("  x=" + str(h[0]) + " group=" + h[1])
-    idx = None
-    for i, h in enumerate(headers):
-        if h[1] == MY_GROUP:
-            idx = i
-            break
-    if idx is None:
-        return None, None
-    left = headers[idx][0] - 60
-    if idx + 1 < len(headers):
-        right = headers[idx + 1][0] - 20
-    else:
-        right = 999999
-    print("Column bounds for " + MY_GROUP + ": [" + str(left) + " .. " + str(right) + "]")
-    return left, right
+            if name == MY_GROUP:
+                print("Found " + MY_GROUP + " at X=" + str(line["x0"]) + " Y=" + str(line["y0"]))
+                return line["x0"], line["y0"]
+    return None, None
 
 
 def extract_room_and_base(subj_raw):
@@ -134,29 +116,41 @@ def apply_rules(base, room):
 
 
 def parse_schedule(lines):
-    left, right = get_column_bounds(lines)
-    if left is None:
-        print("No bounds found, fallback: first 25% width")
-        left = -999999
-        right = 999999
-
+    target_x, target_y = find_group_x(lines)
+    if target_x is None:
+        print("Group " + MY_GROUP + " not found!")
+        return []
+    
+    print("Using target X=" + str(target_x) + " with tolerance +/- 100")
+    
     best = {}
     print("\n=== LINES IN COLUMN ===")
     for line in lines:
         text = line["text"]
         x0 = line["x0"]
-        if not (left <= x0 < right):
+        y0 = line["y0"]
+        
+        # Берём строки с X в пределах ±100 от заголовка
+        if abs(x0 - target_x) > 100:
             continue
+        
+        # И только строки НИЖЕ заголовка (y0 > target_y)
+        if y0 <= target_y:
+            continue
+        
         m = re.match(r"^([1-6])[\.\s]*(.+)", text)
         if not m:
             continue
+        
         num = m.group(1)
         subj_raw = m.group(2).strip()
         subj_raw = re.split(r"\s+[1-6]\s*[.\-]", subj_raw)[0].strip()
-        print("  x=" + str(x0) + " num=" + num + " raw=[" + subj_raw + "]")
+        print("  x=" + str(x0) + " y=" + str(y0) + " num=" + num + " raw=[" + subj_raw + "]")
+        
         base, room = extract_room_and_base(subj_raw)
         subj, room, to = apply_rules(base, room)
         start, end = to if to else BELLS.get(num, ("--:--", "--:--"))
+        
         is_window = (subj == "Окно")
         if num not in best:
             best[num] = (subj, room, start, end)
@@ -172,6 +166,7 @@ def parse_schedule(lines):
         pairs.append(
             {"num": int(num), "start": start, "end": end, "subject": display, "room": room}
         )
+    
     print("\n=== FINAL PAIRS ===")
     for p in pairs:
         print("  " + str(p["num"]) + ". " + p["start"] + "-" + p["end"] + " " + p["subject"])
