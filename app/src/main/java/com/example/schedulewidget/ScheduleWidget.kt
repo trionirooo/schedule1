@@ -24,8 +24,8 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
-import androidx.glance.unit.dp
-import androidx.glance.unit.sp
+import androidx.glance.unit.Dp
+import androidx.glance.unit.TextUnit
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -55,35 +55,35 @@ class ScheduleWidget : GlanceAppWidget() {
                 modifier = GlanceModifier
                     .fillMaxSize()
                     .background(ColorProvider(android.graphics.Color.parseColor("#C08538")))
-                    .cornerRadius(24.dp)
-                    .padding(16.dp)
+                    .cornerRadius(Dp(24f))
+                    .padding(Dp(16f))
             ) {
                 Row(modifier = GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = GlanceModifier.weight(1f).padding(end = 8.dp)) {
+                    Column(modifier = GlanceModifier.weight(1f).padding(end = Dp(8f))) {
                         Text(
                             text = data.optString("title", "НЕТ ДАННЫХ"),
-                            style = TextStyle(fontSize = 11.sp, color = ColorProvider(android.graphics.Color.parseColor("#CCFFFFFF")))
+                            style = TextStyle(fontSize = TextUnit(11f), color = ColorProvider(android.graphics.Color.parseColor("#CCFFFFFF")))
                         )
                         Text(
                             text = data.optString("time", "--:--"),
-                            style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = ColorProvider(android.graphics.Color.WHITE))
+                            style = TextStyle(fontSize = TextUnit(22f), fontWeight = FontWeight.Bold, color = ColorProvider(android.graphics.Color.WHITE))
                         )
                         Text(
                             text = data.optString("subject", "Загрузка..."),
-                            style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = ColorProvider(android.graphics.Color.WHITE))
+                            style = TextStyle(fontSize = TextUnit(14f), fontWeight = FontWeight.Medium, color = ColorProvider(android.graphics.Color.WHITE))
                         )
                         Text(
                             text = data.optString("hint", ""),
-                            style = TextStyle(fontSize = 11.sp, color = ColorProvider(android.graphics.Color.WHITE))
+                            style = TextStyle(fontSize = TextUnit(11f), color = ColorProvider(android.graphics.Color.WHITE))
                         )
                     }
                     
                     Box(modifier = GlanceModifier.weight(0.1f)) {}
                     
-                    Column(modifier = GlanceModifier.weight(1f).padding(start = 8.dp)) {
+                    Column(modifier = GlanceModifier.weight(1f).padding(start = Dp(8f))) {
                         Text(
                             text = data.optString("upcoming", "На сегодня всё 🎉"),
-                            style = TextStyle(fontSize = 11.sp, color = ColorProvider(android.graphics.Color.WHITE)),
+                            style = TextStyle(fontSize = TextUnit(11f), color = ColorProvider(android.graphics.Color.WHITE)),
                             maxLines = 5
                         )
                     }
@@ -188,7 +188,6 @@ class ScheduleWidgetReceiver : GlanceAppWidgetReceiver() {
 class TickReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == "com.example.schedulewidget.ACTION_TICK") {
-            // Запускаем updateAll в корутине
             CoroutineScope(Dispatchers.Main + SupervisorJob()).launch {
                 ScheduleWidget().updateAll(context)
             }
