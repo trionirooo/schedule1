@@ -80,93 +80,46 @@ def ocr_lines(img_path):
     return lines
 
 
-def clean_subject(subj_raw):
-    s = subj_raw.lower()
-    if not subj_raw or subj_raw in ["-", "/-", "/--", ".", "..", ",", "--"]:
-        return "Окно"
-    if "разговор" in s and "важн" in s:
-        return "Разговоры о важном"
-    if "англ" in s or "немец" in s:
-        return "Англ.яз."
-    if "информатик" in s:
-        if "/" in subj_raw or chr(92) in subj_raw:
-            return "Информатика л" + chr(92) + "з"
-        return "Информатика 27"
-    subj = re.sub(r"^[^а-яА-Яa-zA-Z]+", "", subj_raw)
-    subj = re.sub(r"\s+\d{2,4}$", "", subj)
-    return subj.strip()
-
-
-def parse_schedule(lines):
-    pairs = []
-    found = False
-    group_x = 0
-    seen_nums = set()
-
+def find_group_headers(lines):
+    """Собираем заголовки групп: список (x0, name)."""
+    headers = []
     for line in lines:
-        text = line["text"]
-
-        if not found:
-            if MY_GROUP in text:
-                found = True
-                group_x = line["x0"]
-                print("Group found at X=" + str(group_x) + " text=[" + text + "]")
-            continue
-
-        if re.search(r"[ГТ]р\.\s*\d+\s*-\s*\d+", text):
-            print("Next group reached: [" + text + "]")
-            break
-
-        if abs(line["x0"] - group_x) > 150:
-            continue
-
-        m = re.match(r"^([1-6])[\.\s]*(.+)", text)
-        if not m:
-            continue
-
-        num = m.group(1)
-        if num in seen_nums:
-            continue
-        seen_nums.add(num)
-
-        subj_raw = m.group(2).strip()
-        subj_raw = re.split(r"\s+[1-6]\s*[.\-]", subj_raw)[0].strip()
-
-        subj = clean_subject(subj_raw)
-        start, end = BELLS.get(num, ("--:--", "--:--"))
-        if subj == "Разговоры о важном":
-            start, end = "09:00", "10:00"
-
-        pairs.append(
-            {"num": int(num), "start": start, "end": end, "subject": subj}
-        )
-
-    pairs.sort(key=lambda p: p["num"])
-    return pairs
+        m = re.search(r"[ГТ]р\.\s*(\d+\s*-\s*\d+)", line["text"])
+        if m:
+            name = m.group(1).replace(" ", "")
+            headers.append((line["x0"], name))
+    return headers
 
 
-def main():
-    img_path = fetch_image()
-    print("Using image: " + img_path)
-    lines = ocr_lines(img_path)
-    dump = "\n".join(l["text"] + " | x=" + str(l["x0"]) for l in lines)
-    Path("ocr_dump.txt").write_text(dump, encoding="utf-8")
-
-    pairs = parse_schedule(lines)
-
-    msk = timezone(timedelta(hours=3))
-    result = {
-        "pairs": pairs,
-        "last_updated": datetime.now(msk).strftime("%H:%M"),
-    }
-    Path("schedule.json").write_text(
-        json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
-
-    print("Pairs found: " + str(len(pairs)))
-    for p in pairs:
-        print("  " + str(p["num"]) + ". " + p["start"] + "-" + p["end"] + " " + p["subject"])
+def nearest_header_name(x0, headers):
+    if not headers:
+        return None
+    best = min(headers, key=lambda h: abs(h[0] - x0))
+    return best[1]
 
 
-if __name__ == "__main__":
-    main()
+def extract_room_and_base(subj_raw):
+    """Возвращает (base, room). room = последние 2-4 цифры в конце."""
+    m = re.match(r"^(.+?)\s+(\d{2,4})\s*$", subj_raw)
+    if m:
+        return m.group(1).strip(), m.group(2)
+    return subj_raw, None
+
+
+def apply_rules(base, room):
+    """Бизнес-правила ТЗ. Возвращает (subject_for_widget, room, time_override)."""
+    s = base.lower()
+    if not base or base in ["-", "/-", "/--", ".", "..", ",", "--"]:
+        return "Окно", None, None
+    if "разговор" in s and "важн" in s:
+        return "Разговоры о важном", room, ("09:00", "10:00")
+    if "англ" in s or "немец" in s:
+        return "Англ.яз.", room, None
+    if "информатик" in s:
+        if "/" in base or chr(92) in base:
+            subj = "Информатика л" + chr(92) + "з"
+            # аудитория 27 НЕ встроена -> покажем в скобках
+            return subj, room, None
+        else:
+            # ТЗ: без слэша = "Информатика 27" (аудитория уже в названии)
+            re
