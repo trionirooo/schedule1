@@ -54,6 +54,59 @@ def download_image():
     print("💥 Не удалось скачать изображение!")
     sys.exit(1)
 
+def find_and_crop_group_area(img):
+    """
+    Находит область с группой 11-11 и обрезает изображение до этой области.
+    Возвращает обрезанное изображение.
+    """
+    # Получаем координаты всех слов
+    data = pytesseract.image_to_data(img, lang="rus+eng", output_type=pytesseract.Output.DICT)
+    
+    # Ищем "11-11" или "11" "11"
+    target_x = None
+    target_y = None
+    target_w = None
+    target_h = None
+    
+    for i, text in enumerate(data['text']):
+        # Ищем "11-11" или просто "11" (может быть разбито на два слова)
+        if re.search(r'11[-\s]*11', text) or (text == '11' and i + 1 < len(data['text']) and data['text'][i+1] == '11'):
+            target_x = data['left'][i]
+            target_y = data['top'][i]
+            target_w = data['width'][i]
+            target_h = data['height'][i]
+            
+            # Если "11" разбито на два слова, объединяем
+            if text == '11' and i + 1 < len(data['text']) and data['text'][i+1] == '11':
+                target_w = data['left'][i+1] + data['width'][i+1] - target_x
+                target_h = max(target_h, data['height'][i+1])
+            
+            print(f"🎯 Найдено '11-11' на координатах: x={target_x}, y={target_y}, w={target_w}, h={target_h}")
+            break
+    
+    if target_x is None:
+        print("❌ Не удалось найти '11-11' на изображении")
+        return None
+    
+    # Определяем область для обрезки (с запасом)
+    # Берём область начиная с найденных координат, шириной ~1/3 изображения (левая колонка)
+    img_width, img_height = img.size
+    
+    # Левая граница — немного левее найденного текста
+    left = max(0, target_x - 50)
+    # Верхняя граница — немного выше
+    top = max(0, target_y - 20)
+    # Правая граница — примерно 1/3 ширины изображения (одна колонка)
+    right = min(img_width, left + img_width // 3)
+    # Нижняя граница — до конца изображения
+    bottom = img_height
+    
+    print(f"✂️  Обрезаем: left={left}, top={top}, right={right}, bottom={bottom}")
+    
+    # Обрезаем изображение
+    cropped = img.crop((left, top, right, bottom))
+    return cropped
+
 def preprocess_image(img):
     if img.mode != 'RGB':
         img = img.convert('RGB')
@@ -64,14 +117,14 @@ def preprocess_image(img):
     img = enhancer.enhance(2.0)
     return img
 
-def apply_business_rules(subj, pair_num):
+def apply_business_rules(subj):
     subj_lower = subj.lower()
     
     if not subj or subj in ['/', '-', '/-', '—', 'окно']:
         return "Окно"
     
     if 'разговор' in subj_lower and 'важн' in subj_lower:
-        return "Разговоры о важном", "09:00", "10:00"
+        return "Разговоры о важном"
     
     if 'англ' in subj_lower or 'немец' in subj_lower:
         return "Англ.яз."
@@ -88,11 +141,28 @@ def apply_business_rules(subj, pair_num):
 image = download_image()
 image.save("debug_original.jpg", "JPEG")
 
-# 2. Предобработка
-image_processed = preprocess_image(image)
+# 2. 🔧 Находим и обрезаем область с группой 11-11
+cropped_image = find_and_crop_group_area(image)
+
+if cropped_image is None:
+    print("❌ Не удалось найти группу 11-11")
+    result = {
+        "pairs": [],
+        "last_updated": datetime.now(timezone(timedelta(hours=3))).strftime("%H:%M"),
+        "error": "Группа не найдена на изображении"
+    }
+    with open("schedule.json", "w", encoding="utf-8") as f:
+        json.dump(result, f, ensure_ascii=False, indent=2)
+    sys.exit(0)
+
+cropped_image.save("debug_cropped.jpg", "JPEG")
+print(f"💾 Сохранено debug_cropped.jpg")
+
+# 3. Предобработка обрезанного изображения
+image_processed = preprocess_image(cropped_image)
 image_processed.save("debug_processed.jpg", "JPEG")
 
-# 3. OCR
+# 4. OCR только обрезанной области
 text = pytesseract.image_to_string(image_processed, lang="rus+eng", config="--psm 6")
 print(f"📄 Распознано символов: {len(text)}")
 
@@ -101,64 +171,23 @@ with open("ocr_debug.txt", "w", encoding="utf-8") as f:
 
 lines = text.split('\n')
 
-# 4. 🔧 НОВАЯ ЛОГИКА: находим индекс строки с группой 11-11
-group_index = -1
-for i, line in enumerate(lines):
-    # Ищем "11-11" или "11 11" в строке
-    if re.search(r'11[-\s]*11', line):
-        group_index = i
-        print(f"🎯 Найдена группа на строке {i+1}: [{line}]")
-        break
+print(f"\n📄 Распознанный текст:")
+for i, line in enumerate(lines[:20]):
+    print(f"  {i+1}: [{line}]")
 
-if group_index == -1:
-    print("❌ Группа 11-11 не найдена!")
-    result = {
-        "pairs": [],
-        "last_updated": datetime.now(timezone(timedelta(hours=3))).strftime("%H:%M"),
-        "error": "Группа не найдена",
-        "debug": {"first_30_lines": lines[:30]}
-    }
-    with open("schedule.json", "w", encoding="utf-8") as f:
-        json.dump(result, f, ensure_ascii=False, indent=2)
-    sys.exit(0)
-
-# 5. Собираем строки ПОСЛЕ группы до следующей группы
-schedule_lines = []
-for i in range(group_index + 1, len(lines)):
-    line = lines[i]
-    
-    # Проверяем, не началась ли следующая группа
-    # Ищем паттерн: "Тр." или "Гр." + цифры-цифры (но не 11-11)
-    if re.search(r'[ГТ]р\.\s*\d+[-\s]\d+', line) and not re.search(r'11[-\s]*11', line):
-        print(f"🛑 Следующая группа на строке {i+1}: [{line}]")
-        break
-    
-    # Добавляем непустые строки
-    if line.strip():
-        schedule_lines.append(line.strip())
-
-print(f"📋 Найдено строк расписания: {len(schedule_lines)}")
-for i, l in enumerate(schedule_lines[:20]):
-    print(f"  {i+1}: [{l}]")
-
-# 6. Парсинг пар
+# 5. Парсинг пар (теперь текст чистый, без склеенных колонок)
 pairs = []
 
-for line in schedule_lines:
-    # Формат: "1.-" или "1.Литература 407" или "2.Математика 113"
+for line in lines:
+    # Формат: "1.-" или "1.Литература 407"
     match = re.match(r'^\s*(\d+)\.\s*(.+)$', line)
     if not match:
         continue
     
-    num_str = match.group(1)
+    pair_num = int(match.group(1))
     rest = match.group(2).strip()
     
-    try:
-        num = int(num_str)
-    except ValueError:
-        continue
-    
-    # Если просто прочерк — это окно
+    # Если прочерк
     if rest == '-' or rest == '—':
         subj = "Окно"
     else:
@@ -169,17 +198,16 @@ for line in schedule_lines:
         else:
             subj_raw = rest
         
-        # Бизнес-правила
-        result = apply_business_rules(subj_raw, num)
-        if isinstance(result, tuple):
-            subj, start_time, end_time = result
-        else:
-            subj = result
+        subj = apply_business_rules(subj_raw)
     
-    start_time, end_time = STANDARD_TIMES.get(num, ("--:--", "--:--"))
+    start_time, end_time = STANDARD_TIMES.get(pair_num, ("--:--", "--:--"))
+    
+    # Разговоры о важном — особое время
+    if subj == "Разговоры о важном":
+        start_time, end_time = "09:00", "10:00"
     
     pairs.append({
-        "num": num,
+        "num": pair_num,
         "start": start_time,
         "end": end_time,
         "subject": subj
@@ -189,16 +217,11 @@ print(f"\n🎓 Найдено пар: {len(pairs)}")
 for p in pairs:
     print(f"   {p['num']}. {p['start']}-{p['end']} {p['subject']}")
 
-# 7. Сохранение
+# 6. Сохранение
 msk_tz = timezone(timedelta(hours=3))
 result = {
     "pairs": pairs,
-    "last_updated": datetime.now(msk_tz).strftime("%H:%M"),
-    "debug": {
-        "group_index": group_index,
-        "schedule_lines_count": len(schedule_lines),
-        "schedule_lines_sample": schedule_lines[:10]
-    }
+    "last_updated": datetime.now(msk_tz).strftime("%H:%M")
 }
 
 with open("schedule.json", "w", encoding="utf-8") as f:
