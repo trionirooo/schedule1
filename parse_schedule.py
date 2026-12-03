@@ -14,6 +14,17 @@ URLS = [
 
 MY_GROUP = "11-11"
 
+# Дни недели на русском
+DAYS_RU = {
+    0: "понедельник",
+    1: "вторник",
+    2: "среда",
+    3: "четверг",
+    4: "пятница",
+    5: "суббота",
+    6: "воскресенье",
+}
+
 BELLS = {
     "1": ("08:30", "10:00"),
     "2": ("10:10", "11:40"),
@@ -80,16 +91,32 @@ def ocr_lines(img_path):
     return lines
 
 
-def find_group_x(lines):
-    """Находим X заголовка MY_GROUP."""
+def find_day_and_group(lines):
+    """Находим заголовок текущего дня и группу MY_GROUP."""
+    msk = timezone(timedelta(hours=3))
+    today = datetime.now(msk)
+    today_name = DAYS_RU[today.weekday()]
+    print("Today is: " + today_name + " (" + str(today.weekday()) + ")")
+    
+    day_y = None
+    group_x = None
+    
     for line in lines:
+        text = line["text"].lower()
+        # Ищем заголовок дня (например, "04 декабря (пятница)")
+        if today_name in text and "(" in text:
+            day_y = line["y0"]
+            print("Found day header at Y=" + str(day_y) + ": [" + line["text"] + "]")
+        
+        # Ищем группу
         m = re.search(r"[ГТ]р\.\s*(\d+\s*-\s*\d+)", line["text"])
         if m:
             name = m.group(1).replace(" ", "")
             if name == MY_GROUP:
-                print("Found " + MY_GROUP + " at X=" + str(line["x0"]) + " Y=" + str(line["y0"]))
-                return line["x0"], line["y0"]
-    return None, None
+                group_x = line["x0"]
+                print("Found group " + MY_GROUP + " at X=" + str(group_x) + " Y=" + str(line["y0"]))
+    
+    return day_y, group_x
 
 
 def extract_room_and_base(subj_raw):
@@ -116,12 +143,12 @@ def apply_rules(base, room):
 
 
 def parse_schedule(lines):
-    target_x, target_y = find_group_x(lines)
-    if target_x is None:
-        print("Group " + MY_GROUP + " not found!")
+    day_y, group_x = find_day_and_group(lines)
+    if day_y is None or group_x is None:
+        print("Day or group not found!")
         return []
     
-    print("Using target X=" + str(target_x) + " with tolerance +/- 100")
+    print("Filtering: Y > " + str(day_y) + " and X in [" + str(group_x - 100) + ".." + str(group_x + 100) + "]")
     
     best = {}
     print("\n=== LINES IN COLUMN ===")
@@ -130,12 +157,12 @@ def parse_schedule(lines):
         x0 = line["x0"]
         y0 = line["y0"]
         
-        # Берём строки с X в пределах ±100 от заголовка
-        if abs(x0 - target_x) > 100:
+        # Только строки ниже заголовка дня
+        if y0 <= day_y:
             continue
         
-        # И только строки НИЖЕ заголовка (y0 > target_y)
-        if y0 <= target_y:
+        # Только строки в колонке группы
+        if abs(x0 - group_x) > 100:
             continue
         
         m = re.match(r"^([1-6])[\.\s]*(.+)", text)
