@@ -4,7 +4,7 @@
       "num": 1,
       "start": "08:30",
       "end": "10:00",
-      "subject": "",
+      "subject": "- 1",
       "room": null
     },
     {
@@ -22,5 +22,5 @@
       "room": null
     }
   ],
-  "last_updated": "02:48"
+  "last_updated": "02:57"
 }
