@@ -51,7 +51,6 @@ def fetch_image():
 
 
 def ocr_words(img):
-    """Возвращает список слов с координатами (left, top, width, text)."""
     data = pytesseract.image_to_data(
         img, lang="rus+eng", config="--psm 6", output_type=pytesseract.Output.DICT
     )
@@ -68,14 +67,12 @@ def ocr_words(img):
 
 
 def find_group_headers(words):
-    """Собираем заголовки групп как (x, y, name)."""
     headers = []
     for w in words:
         m = re.search(r"(\d+)\s*-\s*(\d+)", w["t"])
-        if m and re.search(r"[ГТр]|гр|Гр|Тр", w["t"]):
+        if m and re.search(r"[ГТр]", w["t"]):
             name = m.group(1) + "-" + m.group(2)
             headers.append({"x": w["x"], "y": w["y"], "name": name})
-    # дополнительно ищем "Гр." отдельно + "11-11" отдельно (склейка)
     for i in range(len(words) - 1):
         if re.search(r"[ГТ]р\.?", words[i]["t"]):
             m = re.match(r"^(\d+)\s*-\s*(\d+)$", words[i + 1]["t"])
@@ -87,31 +84,28 @@ def find_group_headers(words):
 
 
 def crop_block(img, headers):
-    """Обрезает картинку до колонки MY_GROUP (только её блок)."""
     target = None
     for h in headers:
         if h["name"] == MY_GROUP:
             target = h
             break
     if target is None:
-        print("Header " + MY_GROUP + " not found in headers: " + str([h["name"] for h in headers]))
+        print("Header " + MY_GROUP + " not found")
         return None
 
     gx, gy = target["x"], target["y"]
     W, H = img.size
 
-    # правая граница = заголовок самой левой колонки справа от нас
     right_candidates = [h["x"] for h in headers if h["x"] > gx + 50]
     gx_right = min(right_candidates) if right_candidates else W
 
-    # нижняя граница = заголовок той же колонки (x близок к gx) ниже нас
     down_candidates = [h["y"] for h in headers if abs(h["x"] - gx) < 60 and h["y"] > gy + 20]
     gy_end = min(down_candidates) if down_candidates else H
 
-    left = max(0, gx - 20)
-    top = max(0, gy - 10)
-    right = max(left + 100, gx_right - 20)
-    bottom = max(top + 100, gy_end - 10)
+    left = max(0, gx - 40)
+    top = max(0, gy - 30)
+    right = max(left + 200, gx_right + 20)
+    bottom = max(top + 200, gy_end + 30)
 
     print("Crop box: L=" + str(left) + " T=" + str(top) + " R=" + str(right) + " B=" + str(bottom))
     return img.crop((left, top, right, bottom))
@@ -141,7 +135,6 @@ def apply_rules(base, room):
 
 
 def parse_cropped(img):
-    """OCR уже обрезанного блока -> пары."""
     text = pytesseract.image_to_string(img, lang="rus+eng", config="--psm 6")
     print("\n=== CROPPED OCR TEXT ===")
     print(text)
@@ -149,12 +142,14 @@ def parse_cropped(img):
     pairs = []
     for line in text.split("\n"):
         line = line.strip()
-        m = re.match(r"^([1-6])\s*[.\-–—]*\s*(.*)$", line)
+        m = re.match(r"^([1-6])\s*[.]\s*(.*)$", line)
         if not m:
             continue
         num = int(m.group(1))
         subj_raw = m.group(2).strip()
-        subj_raw = re.split(r"\s+[1-6]\s*[.\-–—]", subj_raw)[0].strip()
+        subj_raw = re.split(r"\s+[1-6]\s*[.]", subj_raw)[0].strip()
+
+        print("  num=" + str(num) + " raw=[" + subj_raw + "]")
 
         base, room = extract_room_and_base(subj_raw)
         subj, room, to = apply_rules(base, room)
@@ -165,7 +160,6 @@ def parse_cropped(img):
             display = subj + " (" + room + ")"
         pairs.append({"num": num, "start": start, "end": end, "subject": display, "room": room})
 
-    # дедуп по номеру: не-Окно побеждает Окно
     best = {}
     for p in pairs:
         n = p["num"]
@@ -184,11 +178,9 @@ def main():
 
     words = ocr_words(img)
     headers = find_group_headers(words)
-    print("Headers: " + str([(x["name"], x["x"], x["y"]) for x in headers]))
 
     block = crop_block(img, headers)
     if block is None:
-        print("CROP FAILED")
         pairs = []
     else:
         block.save("debug_cropped.jpg", "JPEG")
