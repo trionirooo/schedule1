@@ -24,6 +24,8 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
+import androidx.glance.unit.dp
+import androidx.glance.unit.sp
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -31,7 +33,10 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -39,7 +44,6 @@ import java.net.URL
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
-// ✅ URL уже настроен под ваш репозиторий
 private const val JSON_URL = "https://cdn.jsdelivr.net/gh/trionirooo/schedule1@main/schedule.json"
 
 class ScheduleWidget : GlanceAppWidget() {
@@ -184,7 +188,10 @@ class ScheduleWidgetReceiver : GlanceAppWidgetReceiver() {
 class TickReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == "com.example.schedulewidget.ACTION_TICK") {
-            ScheduleWidget().updateAll(context)
+            // Запускаем updateAll в корутине
+            CoroutineScope(Dispatchers.Main + SupervisorJob()).launch {
+                ScheduleWidget().updateAll(context)
+            }
             scheduleNextTick(context)
         }
     }
