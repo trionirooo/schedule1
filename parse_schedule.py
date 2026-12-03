@@ -80,21 +80,34 @@ def ocr_lines(img_path):
     return lines
 
 
-def find_group_headers(lines):
+def get_column_bounds(lines):
+    """Возвращает (left, right) для колонки MY_GROUP по заголовкам групп."""
     headers = []
     for line in lines:
         m = re.search(r"[ГТ]р\.\s*(\d+\s*-\s*\d+)", line["text"])
         if m:
             name = m.group(1).replace(" ", "")
             headers.append((line["x0"], name))
-    return headers
-
-
-def nearest_header_name(x0, headers):
     if not headers:
-        return None
-    best = min(headers, key=lambda h: abs(h[0] - x0))
-    return best[1]
+        return None, None
+    headers.sort(key=lambda h: h[0])
+    print("Headers sorted by X:")
+    for h in headers:
+        print("  x=" + str(h[0]) + " group=" + h[1])
+    idx = None
+    for i, h in enumerate(headers):
+        if h[1] == MY_GROUP:
+            idx = i
+            break
+    if idx is None:
+        return None, None
+    left = headers[idx][0] - 60
+    if idx + 1 < len(headers):
+        right = headers[idx + 1][0] - 20
+    else:
+        right = 999999
+    print("Column bounds for " + MY_GROUP + ": [" + str(left) + " .. " + str(right) + "]")
+    return left, right
 
 
 def extract_room_and_base(subj_raw):
@@ -114,54 +127,41 @@ def apply_rules(base, room):
         return "Англ.яз.", room, None
     if "информатик" in s:
         if "/" in base or chr(92) in base:
-            subj = "Информатика л" + chr(92) + "з"
-            return subj, room, None
-        else:
-            return "Информатика 27", room, None
+            return "Информатика л" + chr(92) + "з", room, None
+        return "Информатика 27", room, None
     subj = re.sub(r"^[^а-яА-Яa-zA-Z]+", "", base).strip()
     return subj, room, None
 
 
 def parse_schedule(lines):
-    headers = find_group_headers(lines)
-    print("=== HEADERS ===")
-    for h in headers:
-        print("  x=" + str(h[0]) + " group=" + h[1])
-    
+    left, right = get_column_bounds(lines)
+    if left is None:
+        print("No bounds found, fallback: first 25% width")
+        left = -999999
+        right = 999999
+
     best = {}
-    
-    print("\n=== ALL LINES ===")
+    print("\n=== LINES IN COLUMN ===")
     for line in lines:
         text = line["text"]
-        grp = nearest_header_name(line["x0"], headers)
-        print("  x=" + str(line["x0"]) + " grp=" + str(grp) + " text=[" + text + "]")
-        
-        if grp != MY_GROUP:
+        x0 = line["x0"]
+        if not (left <= x0 < right):
             continue
-        
         m = re.match(r"^([1-6])[\.\s]*(.+)", text)
         if not m:
             continue
-        
         num = m.group(1)
         subj_raw = m.group(2).strip()
         subj_raw = re.split(r"\s+[1-6]\s*[.\-]", subj_raw)[0].strip()
-        
-        print("    -> MATCH num=" + num + " subj_raw=[" + subj_raw + "]")
-        
+        print("  x=" + str(x0) + " num=" + num + " raw=[" + subj_raw + "]")
         base, room = extract_room_and_base(subj_raw)
-        subj, room, time_override = apply_rules(base, room)
-        start, end = time_override if time_override else BELLS.get(num, ("--:--", "--:--"))
-        
+        subj, room, to = apply_rules(base, room)
+        start, end = to if to else BELLS.get(num, ("--:--", "--:--"))
         is_window = (subj == "Окно")
         if num not in best:
             best[num] = (subj, room, start, end)
-            print("    -> ADDED: " + str(num) + ". " + subj + " (" + str(room) + ")")
-        else:
-            old_subj = best[num][0]
-            if old_subj == "Окно" and not is_window:
-                best[num] = (subj, room, start, end)
-                print("    -> REPLACED Окно with: " + str(num) + ". " + subj)
+        elif best[num][0] == "Окно" and not is_window:
+            best[num] = (subj, room, start, end)
 
     pairs = []
     for num in sorted(best.keys()):
@@ -172,11 +172,9 @@ def parse_schedule(lines):
         pairs.append(
             {"num": int(num), "start": start, "end": end, "subject": display, "room": room}
         )
-    
     print("\n=== FINAL PAIRS ===")
     for p in pairs:
         print("  " + str(p["num"]) + ". " + p["start"] + "-" + p["end"] + " " + p["subject"])
-    
     return pairs
 
 
@@ -185,16 +183,12 @@ def main():
     print("Using image: " + img_path)
     lines = ocr_lines(img_path)
     pairs = parse_schedule(lines)
-    
     msk = timezone(timedelta(hours=3))
-    result = {
-        "pairs": pairs,
-        "last_updated": datetime.now(msk).strftime("%H:%M"),
-    }
+    result = {"pairs": pairs, "last_updated": datetime.now(msk).strftime("%H:%M")}
     Path("schedule.json").write_text(
         json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    print("\n✅ schedule.json saved with " + str(len(pairs)) + " pairs")
+    print("\nschedule.json saved with " + str(len(pairs)) + " pairs")
 
 
 if __name__ == "__main__":
