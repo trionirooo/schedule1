@@ -15,22 +15,14 @@ URLS = [
 MY_GROUP = "11-11"
 
 DAYS_RU = {
-    0: "понедельник",
-    1: "вторник",
-    2: "среда",
-    3: "четверг",
-    4: "пятница",
-    5: "суббота",
-    6: "воскресенье",
+    0: "понедельник", 1: "вторник", 2: "среда",
+    3: "четверг", 4: "пятница", 5: "суббота", 6: "воскресенье",
 }
 
 BELLS = {
-    "1": ("08:30", "10:00"),
-    "2": ("10:10", "11:40"),
-    "3": ("12:30", "14:00"),
-    "4": ("14:10", "15:40"),
-    "5": ("15:50", "17:20"),
-    "6": ("17:30", "19:00"),
+    "1": ("08:30", "10:00"), "2": ("10:10", "11:40"),
+    "3": ("12:30", "14:00"), "4": ("14:10", "15:40"),
+    "5": ("15:50", "17:20"), "6": ("17:30", "19:00"),
 }
 
 
@@ -90,16 +82,34 @@ def ocr_lines(img_path):
     return lines
 
 
-def find_group_y(lines):
-    """Находим Y заголовка группы MY_GROUP."""
+def find_day_boundaries(lines):
+    """Находит все заголовки дней и их Y-координаты."""
+    day_headers = []
+    for line in lines:
+        text = line["text"]
+        # Ищем паттерн: "04 декабря (пятница)" или "05 декабря (суббота)"
+        m = re.search(r"\d+\s+\w+\s+\((\w+)\)", text)
+        if m:
+            day_name = m.group(1).lower()
+            # Проверяем, что это день недели
+            if day_name in DAYS_RU.values():
+                day_headers.append({"y": line["y0"], "day": day_name, "text": text})
+                print("Found day: " + day_name + " at Y=" + str(line["y0"]))
+    
+    day_headers.sort(key=lambda d: d["y"])
+    return day_headers
+
+
+def find_group_x(lines):
+    """Находим X заголовка группы MY_GROUP."""
     for line in lines:
         m = re.search(r"[ГТ]р\.\s*(\d+\s*-\s*\d+)", line["text"])
         if m:
             name = m.group(1).replace(" ", "")
             if name == MY_GROUP:
-                print("Found group " + MY_GROUP + " at X=" + str(line["x0"]) + " Y=" + str(line["y0"]))
-                return line["x0"], line["y0"]
-    return None, None
+                print("Found group " + MY_GROUP + " at X=" + str(line["x0"]))
+                return line["x0"]
+    return None
 
 
 def extract_room_and_base(subj_raw):
@@ -126,52 +136,58 @@ def apply_rules(base, room):
 
 
 def parse_schedule(lines):
-    group_x, group_y = find_group_y(lines)
-    if group_x is None:
-        print("Group " + MY_GROUP + " not found!")
+    msk = timezone(timedelta(hours=3))
+    today_name = DAYS_RU[datetime.now(msk).weekday()]
+    print("Today is: " + today_name)
+    
+    day_boundaries = find_day_boundaries(lines)
+    if not day_boundaries:
+        print("No day headers found!")
         return []
     
-    print("Group Y=" + str(group_y) + ", will take lines with Y > " + str(group_y))
+    # Находим сегодняшний день
+    today_boundary = None
+    next_boundary_y = None
+    for i, d in enumerate(day_boundaries):
+        if d["day"] == today_name:
+            today_boundary = d
+            if i + 1 < len(day_boundaries):
+                next_boundary_y = day_boundaries[i + 1]["y"]
+            break
     
-    # Собираем строки в колонке группы, начиная с group_y
-    column_lines = []
+    if today_boundary is None:
+        print("Today's day not found in schedule!")
+        return []
+    
+    print("Today boundary: Y=" + str(today_boundary["y"]))
+    if next_boundary_y:
+        print("Next day boundary: Y=" + str(next_boundary_y))
+    else:
+        print("No next day (today is last)")
+    
+    group_x = find_group_x(lines)
+    if group_x is None:
+        print("Group not found!")
+        return []
+    
+    # Берём строки между Y_сегодня и Y_завтра (или до конца)
+    y_start = today_boundary["y"]
+    y_end = next_boundary_y if next_boundary_y else 999999
+    
+    print("Filtering: Y in [" + str(y_start) + ".." + str(y_end) + "], X in [" + str(group_x - 100) + ".." + str(group_x + 100) + "]")
+    
+    best = {}
+    print("\n=== LINES ===")
     for line in lines:
-        x0 = line["x0"]
         y0 = line["y0"]
+        x0 = line["x0"]
         
-        # Только строки в колонке группы (X ± 100)
+        if y0 < y_start or y0 >= y_end:
+            continue
         if abs(x0 - group_x) > 100:
             continue
         
-        # Только строки ниже заголовка группы
-        if y0 <= group_y:
-            continue
-        
-        column_lines.append(line)
-    
-    print("Found " + str(len(column_lines)) + " lines in column")
-    
-    # Останавливаемся при первом большом разрыве в Y (> 150 пикселей)
-    # Это означает конец блока текущего дня
-    filtered_lines = []
-    prev_y = group_y
-    for line in column_lines:
-        y0 = line["y0"]
-        if y0 - prev_y > 150:
-            print("Big gap detected at Y=" + str(y0) + " (gap=" + str(y0 - prev_y) + "), stopping")
-            break
-        filtered_lines.append(line)
-        prev_y = y0
-    
-    print("Filtered to " + str(len(filtered_lines)) + " lines (today only)")
-    
-    best = {}
-    print("\n=== LINES IN COLUMN ===")
-    for line in filtered_lines:
         text = line["text"]
-        x0 = line["x0"]
-        y0 = line["y0"]
-        
         m = re.match(r"^([1-6])[\.\s]*(.+)", text)
         if not m:
             continue
@@ -179,7 +195,7 @@ def parse_schedule(lines):
         num = m.group(1)
         subj_raw = m.group(2).strip()
         subj_raw = re.split(r"\s+[1-6]\s*[.\-]", subj_raw)[0].strip()
-        print("  x=" + str(x0) + " y=" + str(y0) + " num=" + num + " raw=[" + subj_raw + "]")
+        print("  num=" + num + " raw=[" + subj_raw + "]")
         
         base, room = extract_room_and_base(subj_raw)
         subj, room, to = apply_rules(base, room)
@@ -201,7 +217,7 @@ def parse_schedule(lines):
             {"num": int(num), "start": start, "end": end, "subject": display, "room": room}
         )
     
-    print("\n=== FINAL PAIRS ===")
+    print("\n=== FINAL ===")
     for p in pairs:
         print("  " + str(p["num"]) + ". " + p["start"] + "-" + p["end"] + " " + p["subject"])
     return pairs
@@ -217,7 +233,7 @@ def main():
     Path("schedule.json").write_text(
         json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    print("\nschedule.json saved with " + str(len(pairs)) + " pairs")
+    print("\nDone: " + str(len(pairs)) + " pairs")
 
 
 if __name__ == "__main__":
