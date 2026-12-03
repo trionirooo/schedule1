@@ -1,117 +1,133 @@
-import requests
-import json
-import re
-from PIL import Image, ImageEnhance
+import json, re, requests
+from pathlib import Path
+from PIL import Image
 import pytesseract
 from datetime import datetime, timezone, timedelta
-import io
-import sys
 
-ORIGINAL_URL = "https://psksht.ru/rasp/rasp.jpg?no_cache=971388"
-
-PROXIES = [
-    f"https://images.weserv.nl/?url={ORIGINAL_URL}",
-    f"https://corsproxy.io/?{ORIGINAL_URL}",
-    f"https://api.allorigins.win/raw?url={ORIGINAL_URL}",
-    ORIGINAL_URL,
+URLS = [
+    "https://psksht.ru/rasp/rasp.jpg?no_cache=971388",
+    "https://images.weserv.nl/?url=psksht.ru/rasp/rasp.jpg",
+    "https://wsrv.nl/?url=psksht.ru/rasp/rasp.jpg",
 ]
-
-STANDARD_TIMES = {
-    1: ("08:30", "10:00"), 2: ("10:10", "11:40"), 3: ("12:30", "14:00"),
-    4: ("14:10", "15:40"), 5: ("15:50", "17:20"), 6: ("17:30", "19:00"),
+MY_GROUP = "11-11"
+BELLS = {
+    "1": "08:30-10:00", "2": "10:10-11:40",
+    "3": "12:30-14:00", "4": "14:10-15:40", 
+    "5": "15:50-17:20", "6": "17:30-19:00"
 }
 
-def download_image():
-    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
-    for proxy_url in PROXIES:
-        print(f"🔄 Пробую: {proxy_url[:55]}...")
-        try:
-            response = requests.get(proxy_url, headers=headers, timeout=15)
-            response.raise_for_status()
-            ct = response.headers.get("Content-Type", "").lower()
-            if "image" not in ct and len(response.content) < 10000:
+def try_download(url):
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        "Accept": "image/*",
+        "Referer": "https://psksht.ru/rasp/"
+    }
+    try:
+        r = requests.get(url, headers=headers, timeout=30, allow_redirects=True)
+        r.raise_for_status()
+        if len(r.content) < 10000:
+            return None
+        Path("schedule_downloaded.jpg").write_bytes(r.content)
+        return "schedule_downloaded.jpg"
+    except Exception:
+        return None
+
+def fetch_image():
+    for name in ["rasp.jpg", "schedule.png", "schedule_downloaded.jpg"]:
+        if Path(name).exists():
+            return name
+    for url in URLS:
+        path = try_download(url)
+        if path: 
+            return path
+    raise SystemExit("Картинка не найдена")
+
+def ocr_lines(img_path):
+    img = Image.open(img_path).convert("L")
+    w, h = img.size
+    img = img.resize((w * 2, h * 2), Image.LANCZOS)
+    data = pytesseract.image_to_data(img, lang="rus+eng", config="--psm 6", output_type=pytesseract.Output.DICT)
+    buckets = {}
+    for i, txt in enumerate(data["text"]):
+        txt = txt.strip()
+        if not txt: continue
+        key = (data["block_num"][i], data["par_num"][i], data["line_num"][i])
+        buckets.setdefault(key, []).append({"t": txt, "x": data["left"][i], "y": data["top"][i]})
+    lines = []
+    for words in buckets.values():
+        words.sort(key=lambda w: w["x"])
+        lines.append({"text": " ".join(w["t"] for w in words), "x0": min(w["x"] for w in words), "y0": min(w["y"] for w in words)})
+    lines.sort(key=lambda r: (r["y0"], r["x0"]))
+    return lines
+
+def parse_schedule(lines):
+    pairs = []
+    found = False
+    group_x = 0
+    pair_count = 0
+    MAX_PAIRS = 36  # 6 дней × 6 пар максимум
+    
+    for line in lines:
+        text = line["text"]
+        
+        if not found and MY_GROUP in text:
+            found = True
+            group_x = line["x0"]
+            print(f"🎯 Найдена группа 11-11 на X={group_x}")
+            continue
+        
+        if found:
+            # Стоп при заголовке новой группы
+            if re.search(r'[ГТ]р\.\s*\d+', text):
+                print(f"🛑 Новая группа: {text}")
+                break
+            
+            # ★ ИСПРАВЛЕНО: порог 100px вместо 300 (после resize×2)
+            if abs(line["x0"] - group_x) > 100:
                 continue
-            img = Image.open(io.BytesIO(response.content)); img.verify()
-            img = Image.open(io.BytesIO(response.content))
-            print(f"✅ Скачано. Размер: {img.size}")
-            return img
-        except Exception as e:
-            print(f"❌ {e}")
-    print("💥 Не удалось скачать!"); sys.exit(1)
+            
+            # Лимит пар
+            if pair_count >= MAX_PAIRS:
+                break
+                
+            m = re.match(r"^([1-6])[\.\s]*(.+)", text)
+            if m:
+                num = m.group(1)
+                subj_raw = m.group(2).strip()
+                subj_raw = re.split(r'\s+[1-6]\s*\.', subj_raw)[0].strip()
+                
+                subj_lower = subj_raw.lower()
+                time_str = BELLS.get(num, "")
+                
+                if "разговор" in subj_lower and "важн" in subj_lower:
+                    subj = "Разговоры о важном"
+                    time_str = "09:00-10:00"
+                elif subj_raw in ["-", "/-", "/--", ".", "..", ","] or not subj_raw:
+                    subj = "Окно"
+                elif "англ" in subj_lower or "немец" in subj_lower:
+                    subj = "Англ.яз."
+                elif "информатика" in subj_lower:
+                    subj = "Информатика л\\з" if ('/' in subj_raw or '\\' in subj_raw) else "Информатика 27"
+                else:
+                    subj = re.sub(r"^[^а-яА-Яa-zA-Z]+", "", subj_raw)
+                    # Убираем аудиторию (число в конце)
+                    subj = re.sub(r"\s+\d{2,4}$", "", subj).strip()
+                    
+                pairs.append({"num": int(num), "start": time_str.split("-")[0], "end": time_str.split("-")[1], "subject": subj})
+                pair_count += 1
+    
+    return pairs
 
-def preprocess(img):
-    if img.mode != 'RGB': img = img.convert('RGB')
-    img = img.resize((img.width * 2, img.height * 2), Image.LANCZOS)
-    img = ImageEnhance.Contrast(img).enhance(1.5)
-    img = ImageEnhance.Sharpness(img).enhance(2.0)
-    return img
-
-def crop_left_column(img):
-    """Жёсткий кроп левых 20% изображения — только колонка 11-11."""
-    W, H = img.size
-    crop_width = int(W * 0.20)  # 20% ширины
-    print(f"✂️  Кроп: x[0..{crop_width}] y[0..{H}] (20% ширины)")
-    return img.crop((0, 0, crop_width, H))
-
-def apply_business_rules(subj):
-    s = subj.lower()
-    if not subj or subj in ['/', '-', '/-', '—', 'окно']:
-        return "Окно"
-    if 'разговор' in s and 'важн' in s:
-        return "Разговоры о важном"
-    if 'англ' in s or 'немец' in s:
-        return "Англ.яз."
-    if 'информатик' in s:
-        return "Информатика л\\з" if ('/' in subj or '\\' in subj) else "Информатика 27"
-    return subj
-
-# 1. Скачивание + предобработка
-image = download_image()
-image.save("debug_original.jpg", "JPEG")
-image_processed = preprocess(image)
-
-# 2. 🔧 Жёсткий кроп левой колонки
-cropped = crop_left_column(image_processed)
-cropped.save("debug_cropped.jpg", "JPEG")
-
-# 3. OCR только левой колонки
-text = pytesseract.image_to_string(cropped, lang="rus+eng", config="--psm 6")
-with open("ocr_debug.txt", "w", encoding="utf-8") as f:
-    f.write(text)
-lines = [l.strip() for l in text.split('\n') if l.strip()]
-print(f"📄 Строк в левой колонке: {len(lines)}")
-for l in lines[:15]:
-    print(f"   [{l}]")
-
-# 4. Парсинг пар
-pairs = []
-for line in lines:
-    m = re.match(r'^(\d+)\s*[.\-]\s*(.+)$', line)
-    if not m:
-        continue
-    num = int(m.group(1))
-    rest = m.group(2).strip()
-
-    # Режем склейку колонок
-    rest = re.split(r'\s+[1-5]\s*[.\-]', rest)[0].strip()
-
-    # Убираем аудиторию
-    subj_match = re.match(r'^(.+?)\s+\d{2,4}\s*$', rest)
-    subj_raw = subj_match.group(1).strip() if subj_match else rest
-
-    subj = apply_business_rules(subj_raw)
-    start, end = STANDARD_TIMES.get(num, ("--:--", "--:--"))
-    if subj == "Разговоры о важном":
-        start, end = "09:00", "10:00"
-    pairs.append({"num": num, "start": start, "end": end, "subject": subj})
-
-print(f"\n🎓 Пар для 11-11: {len(pairs)}")
-for p in pairs:
-    print(f"   {p['num']}. {p['start']}-{p['end']} {p['subject']}")
-
-# 5. Сохранение
-msk = timezone(timedelta(hours=3))
-result = {"pairs": pairs, "last_updated": datetime.now(msk).strftime("%H:%M")}
-with open("schedule.json", "w", encoding="utf-8") as f:
-    json.dump(result, f, ensure_ascii=False, indent=2)
-print("✅ schedule.json готов." if pairs else "⚠️ Пар нет — смотрите debug_cropped.jpg")
+def main():
+    img_path = fetch_image()
+    lines = ocr_lines(img_path)
+    Path("ocr_dump.txt").write_text("\n".join(l["text"] for l in lines), encoding="utf-8")
+    pairs = parse_schedule(lines)
+    
+    msk = timezone(timedelta(hours=3))
+    result = {"pairs": pairs, "last_updated": datetime.now(msk).strftime("%H:%M")}
+    Path("schedule.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"✅ Найдено пар: {len(pairs)}")
+    for p in pairs[:10]:
+        print(f"   {p['
+                    
