@@ -10,13 +10,27 @@ import androidx.glance.GlanceModifier
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.updateAll
 import androidx.glance.background
-import androidx.glance.layout.*
+import androidx.glance.cornerRadius
+import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
+import androidx.glance.layout.Column
+import androidx.glance.layout.Row
+import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.padding
+import androidx.glance.layout.weight
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
-import androidx.work.*
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -25,8 +39,8 @@ import java.net.URL
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
-// ⚠️ ЗАМЕНИТЕ 'ЛОГИН' на ваш GitHub username
-private const val JSON_URL = "https://cdn.jsdelivr.net/gh/trionirooo/schedule1/schedule.json"
+// ✅ URL уже настроен под ваш репозиторий
+private const val JSON_URL = "https://cdn.jsdelivr.net/gh/trionirooo/schedule1@main/schedule.json"
 
 class ScheduleWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
@@ -44,7 +58,7 @@ class ScheduleWidget : GlanceAppWidget() {
                     Column(modifier = GlanceModifier.weight(1f).padding(end = 8.dp)) {
                         Text(
                             text = data.optString("title", "НЕТ ДАННЫХ"),
-                            style = TextStyle(fontSize = 11.sp, color = ColorProvider(android.graphics.Color.WHITE.copy(alpha = 0.8f)))
+                            style = TextStyle(fontSize = 11.sp, color = ColorProvider(android.graphics.Color.parseColor("#CCFFFFFF")))
                         )
                         Text(
                             text = data.optString("time", "--:--"),
@@ -60,7 +74,6 @@ class ScheduleWidget : GlanceAppWidget() {
                         )
                     }
                     
-                    // ИСПРАВЛЕНИЕ БАГА #1: Пустые фигурные скобки
                     Box(modifier = GlanceModifier.weight(0.1f)) {}
                     
                     Column(modifier = GlanceModifier.weight(1f).padding(start = 8.dp)) {
@@ -75,7 +88,6 @@ class ScheduleWidget : GlanceAppWidget() {
         }
     }
 
-    /** Железобетонная логика определения состояния пары */
     private fun getRealTimeData(context: Context): JSONObject {
         val prefs = context.getSharedPreferences("schedule_prefs", Context.MODE_PRIVATE)
         val cachedJson = prefs.getString("schedule_data", null)
