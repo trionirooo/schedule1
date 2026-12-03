@@ -73,4 +73,129 @@ def ocr_lines(img_path):
     for words in buckets.values():
         words.sort(key=lambda w: w["x"])
         joined = " ".join(w["t"] for w in words)
-        min_x = min(w["x"] for w 
+        min_x = min(w["x"] for w in words)
+        min_y = min(w["y"] for w in words)
+        lines.append({"text": joined, "x0": min_x, "y0": min_y})
+    lines.sort(key=lambda r: (r["y0"], r["x0"]))
+    return lines
+
+
+def find_group_headers(lines):
+    headers = []
+    for line in lines:
+        m = re.search(r"[ГТ]р\.\s*(\d+\s*-\s*\d+)", line["text"])
+        if m:
+            name = m.group(1).replace(" ", "")
+            headers.append((line["x0"], name))
+    return headers
+
+
+def nearest_header_name(x0, headers):
+    if not headers:
+        return None
+    best = min(headers, key=lambda h: abs(h[0] - x0))
+    return best[1]
+
+
+def extract_room_and_base(subj_raw):
+    m = re.match(r"^(.+?)\s+(\d{2,4})\s*$", subj_raw)
+    if m:
+        return m.group(1).strip(), m.group(2)
+    return subj_raw, None
+
+
+def apply_rules(base, room):
+    s = base.lower()
+    if not base or base in ["-", "/-", "/--", ".", "..", ",", "--"]:
+        return "Окно", None, None
+    if "разговор" in s and "важн" in s:
+        return "Разговоры о важном", room, ("09:00", "10:00")
+    if "англ" in s or "немец" in s:
+        return "Англ.яз.", room, None
+    if "информатик" in s:
+        if "/" in base or chr(92) in base:
+            subj = "Информатика л" + chr(92) + "з"
+            return subj, room, None
+        else:
+            return "Информатика 27", room, None
+    subj = re.sub(r"^[^а-яА-Яa-zA-Z]+", "", base).strip()
+    return subj, room, None
+
+
+def parse_schedule(lines):
+    headers = find_group_headers(lines)
+    print("=== HEADERS ===")
+    for h in headers:
+        print("  x=" + str(h[0]) + " group=" + h[1])
+    
+    best = {}
+    
+    print("\n=== ALL LINES ===")
+    for line in lines:
+        text = line["text"]
+        grp = nearest_header_name(line["x0"], headers)
+        print("  x=" + str(line["x0"]) + " grp=" + str(grp) + " text=[" + text + "]")
+        
+        if grp != MY_GROUP:
+            continue
+        
+        m = re.match(r"^([1-6])[\.\s]*(.+)", text)
+        if not m:
+            continue
+        
+        num = m.group(1)
+        subj_raw = m.group(2).strip()
+        subj_raw = re.split(r"\s+[1-6]\s*[.\-]", subj_raw)[0].strip()
+        
+        print("    -> MATCH num=" + num + " subj_raw=[" + subj_raw + "]")
+        
+        base, room = extract_room_and_base(subj_raw)
+        subj, room, time_override = apply_rules(base, room)
+        start, end = time_override if time_override else BELLS.get(num, ("--:--", "--:--"))
+        
+        is_window = (subj == "Окно")
+        if num not in best:
+            best[num] = (subj, room, start, end)
+            print("    -> ADDED: " + str(num) + ". " + subj + " (" + str(room) + ")")
+        else:
+            old_subj = best[num][0]
+            if old_subj == "Окно" and not is_window:
+                best[num] = (subj, room, start, end)
+                print("    -> REPLACED Окно with: " + str(num) + ". " + subj)
+
+    pairs = []
+    for num in sorted(best.keys()):
+        subj, room, start, end = best[num]
+        display = subj
+        if room and room not in subj:
+            display = subj + " (" + room + ")"
+        pairs.append(
+            {"num": int(num), "start": start, "end": end, "subject": display, "room": room}
+        )
+    
+    print("\n=== FINAL PAIRS ===")
+    for p in pairs:
+        print("  " + str(p["num"]) + ". " + p["start"] + "-" + p["end"] + " " + p["subject"])
+    
+    return pairs
+
+
+def main():
+    img_path = fetch_image()
+    print("Using image: " + img_path)
+    lines = ocr_lines(img_path)
+    pairs = parse_schedule(lines)
+    
+    msk = timezone(timedelta(hours=3))
+    result = {
+        "pairs": pairs,
+        "last_updated": datetime.now(msk).strftime("%H:%M"),
+    }
+    Path("schedule.json").write_text(
+        json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    print("\n✅ schedule.json saved with " + str(len(pairs)) + " pairs")
+
+
+if __name__ == "__main__":
+    main()
