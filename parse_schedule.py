@@ -14,11 +14,6 @@ URLS = [
 
 MY_GROUP = "11-11"
 
-DAYS_RU = {
-    0: "понедельник", 1: "вторник", 2: "среда",
-    3: "четверг", 4: "пятница", 5: "суббота", 6: "воскресенье",
-}
-
 BELLS = {
     "1": ("08:30", "10:00"), "2": ("10:10", "11:40"),
     "3": ("12:30", "14:00"), "4": ("14:10", "15:40"),
@@ -82,34 +77,29 @@ def ocr_lines(img_path):
     return lines
 
 
-def find_day_boundaries(lines):
-    """Находит все заголовки дней и их Y-координаты."""
-    day_headers = []
-    for line in lines:
-        text = line["text"]
-        # Ищем паттерн: "04 декабря (пятница)" или "05 декабря (суббота)"
-        m = re.search(r"\d+\s+\w+\s+\((\w+)\)", text)
-        if m:
-            day_name = m.group(1).lower()
-            # Проверяем, что это день недели
-            if day_name in DAYS_RU.values():
-                day_headers.append({"y": line["y0"], "day": day_name, "text": text})
-                print("Found day: " + day_name + " at Y=" + str(line["y0"]))
+def is_group_header(text):
+    return bool(re.search(r"[ГТ]р\.\s*\d+\s*-\s*\d+", text))
+
+
+def find_group_block(lines):
+    """Находит блок группы 11-11: от её заголовка до следующего."""
+    start_y = None
+    end_y = None
     
-    day_headers.sort(key=lambda d: d["y"])
-    return day_headers
-
-
-def find_group_x(lines):
-    """Находим X заголовка группы MY_GROUP."""
     for line in lines:
-        m = re.search(r"[ГТ]р\.\s*(\d+\s*-\s*\d+)", line["text"])
-        if m:
-            name = m.group(1).replace(" ", "")
-            if name == MY_GROUP:
-                print("Found group " + MY_GROUP + " at X=" + str(line["x0"]))
-                return line["x0"]
-    return None
+        if is_group_header(line["text"]):
+            m = re.search(r"[ГТ]р\.\s*(\d+\s*-\s*\d+)", line["text"])
+            if m:
+                name = m.group(1).replace(" ", "")
+                if name == MY_GROUP and start_y is None:
+                    start_y = line["y0"]
+                    print("Found " + MY_GROUP + " at Y=" + str(start_y))
+                elif start_y is not None and name != MY_GROUP:
+                    end_y = line["y0"]
+                    print("Next group at Y=" + str(end_y))
+                    break
+    
+    return start_y, end_y
 
 
 def extract_room_and_base(subj_raw):
@@ -136,86 +126,62 @@ def apply_rules(base, room):
 
 
 def parse_schedule(lines):
-    msk = timezone(timedelta(hours=3))
-    today_name = DAYS_RU[datetime.now(msk).weekday()]
-    print("Today is: " + today_name)
-    
-    day_boundaries = find_day_boundaries(lines)
-    if not day_boundaries:
-        print("No day headers found!")
+    start_y, end_y = find_group_block(lines)
+    if start_y is None:
+        print("Group " + MY_GROUP + " not found!")
         return []
     
-    # Находим сегодняшний день
-    today_boundary = None
-    next_boundary_y = None
-    for i, d in enumerate(day_boundaries):
-        if d["day"] == today_name:
-            today_boundary = d
-            if i + 1 < len(day_boundaries):
-                next_boundary_y = day_boundaries[i + 1]["y"]
-            break
+    print("Block: Y=" + str(start_y) + " to " + str(end_y if end_y else "end"))
     
-    if today_boundary is None:
-        print("Today's day not found in schedule!")
-        return []
+    pairs = []
+    prev_num = 0
     
-    print("Today boundary: Y=" + str(today_boundary["y"]))
-    if next_boundary_y:
-        print("Next day boundary: Y=" + str(next_boundary_y))
-    else:
-        print("No next day (today is last)")
-    
-    group_x = find_group_x(lines)
-    if group_x is None:
-        print("Group not found!")
-        return []
-    
-    # Берём строки между Y_сегодня и Y_завтра (или до конца)
-    y_start = today_boundary["y"]
-    y_end = next_boundary_y if next_boundary_y else 999999
-    
-    print("Filtering: Y in [" + str(y_start) + ".." + str(y_end) + "], X in [" + str(group_x - 100) + ".." + str(group_x + 100) + "]")
-    
-    best = {}
     print("\n=== LINES ===")
     for line in lines:
         y0 = line["y0"]
-        x0 = line["x0"]
-        
-        if y0 < y_start or y0 >= y_end:
-            continue
-        if abs(x0 - group_x) > 100:
-            continue
-        
         text = line["text"]
+        
+        if y0 <= start_y:
+            continue
+        if end_y is not None and y0 >= end_y:
+            break
+        
         m = re.match(r"^([1-6])[\.\s]*(.+)", text)
         if not m:
             continue
         
-        num = m.group(1)
+        num = int(m.group(1))
         subj_raw = m.group(2).strip()
+        
+        # Режем склейку колонок — берём только первую часть (наша группа)
         subj_raw = re.split(r"\s+[1-6]\s*[.\-]", subj_raw)[0].strip()
-        print("  num=" + num + " raw=[" + subj_raw + "]")
+        
+        # Стоп при сбросе номера (следующая группа)
+        if num <= prev_num and prev_num > 0:
+            break
+        prev_num = num
+        
+        print("  num=" + str(num) + " raw=[" + subj_raw + "]")
         
         base, room = extract_room_and_base(subj_raw)
         subj, room, to = apply_rules(base, room)
-        start, end = to if to else BELLS.get(num, ("--:--", "--:--"))
+        start, end = to if to else BELLS.get(str(num), ("--:--", "--:--"))
         
-        is_window = (subj == "Окно")
-        if num not in best:
-            best[num] = (subj, room, start, end)
-        elif best[num][0] == "Окно" and not is_window:
-            best[num] = (subj, room, start, end)
-
-    pairs = []
-    for num in sorted(best.keys()):
-        subj, room, start, end = best[num]
-        display = subj
-        if room and room not in subj:
-            display = subj + " (" + room + ")"
-        pairs.append(
-            {"num": int(num), "start": start, "end": end, "subject": display, "room": room}
-        )
+        # Пропускаем дубли (Окно заменяем на реальный предмет)
+        existing = [p for p in pairs if p["num"] == num]
+        if not existing:
+            display = subj
+            if room and room not in subj:
+                display = subj + " (" + room + ")"
+            pairs.append({"num": num, "start": start, "end": end, "subject": display, "room": room})
+        elif existing[0]["subject"] == "Окно" and subj != "Окно":
+            display = subj
+            if room and room not in subj:
+                display = subj + " (" + room + ")"
+            existing[0]["subject"] = display
+            existing[0]["room"] = room
+            existing[0]["start"] = start
+            existing[0]["end"] = end
     
     print("\n=== FINAL ===")
     for p in pairs:
