@@ -6,7 +6,6 @@ import pytesseract
 from datetime import datetime, timezone, timedelta
 import io
 import sys
-import base64
 
 ORIGINAL_URL = "https://psksht.ru/rasp/rasp.jpg?no_cache=971388"
 
@@ -16,6 +15,16 @@ PROXIES = [
     f"https://api.allorigins.win/raw?url={ORIGINAL_URL}",
     ORIGINAL_URL,
 ]
+
+# Стандартное время пар (МСК)
+STANDARD_TIMES = {
+    1: ("08:30", "10:00"),
+    2: ("10:10", "11:40"),
+    3: ("12:30", "14:00"),
+    4: ("14:10", "15:40"),
+    5: ("15:50", "17:20"),
+    6: ("17:30", "19:00"),
+}
 
 def download_image():
     headers = {
@@ -48,117 +57,127 @@ def download_image():
     print("💥 Не удалось скачать изображение!")
     sys.exit(1)
 
+def apply_business_rules(subj, pair_num):
+    """Применяет бизнес-правила к названию предмета"""
+    subj_lower = subj.lower()
+    
+    if not subj or subj in ['/', '-', '/-', '—', 'окно']:
+        return "Окно"
+    
+    if 'разговор' in subj_lower and 'важн' in subj_lower:
+        return "Разговоры о важном", "09:00", "10:00"
+    
+    if 'англ' in subj_lower or 'немец' in subj_lower:
+        return "Англ.яз."
+    
+    if 'информатик' in subj_lower:
+        if '/' in subj or '\\' in subj:
+            return "Информатика л\\з"
+        else:
+            return "Информатика 27"
+    
+    return subj
+
 # 1. Скачивание
 image = download_image()
 
-# 2. Сохраняем изображение для отладки
-image.save("debug_image.jpg", "JPEG")
-print(f"💾 Сохранено debug_image.jpg ({len(open('debug_image.jpg','rb').read())} байт)")
+# 2. OCR
+text = pytesseract.image_to_string(image, lang="rus+eng", config="--psm 6")
+print(f"📄 Распознано символов: {len(text)}")
 
-# 3. Пробуем разные режимы OCR
-text = ""
-psm_modes = [6, 3, 4, 11]
-for psm in psm_modes:
-    try:
-        candidate = pytesseract.image_to_string(image, lang="rus+eng", config=f"--psm {psm}")
-        if len(candidate) > len(text):
-            text = candidate
-            best_psm = psm
-    except Exception as e:
-        print(f"⚠️ PSM {psm} ошибка: {e}")
-
-print(f"🏆 Лучший PSM: {best_psm}, распознано символов: {len(text)}")
-
-# 4. Сохраняем распознанный текст для отладки
+# 3. Сохраняем для отладки
 with open("ocr_debug.txt", "w", encoding="utf-8") as f:
     f.write(text)
-print("💾 Сохранено ocr_debug.txt")
 
-# 5. Выводим первые 30 строк в лог
 lines = text.split('\n')
-print(f"\n📄 Первые 30 строк распознанного текста:")
-for i, line in enumerate(lines[:30]):
-    print(f"  {i+1:3d}: [{line}]")
 
-# 6. Ищем группу 11-11 (гибкий поиск)
+# 4. 🔧 Ищем группу 11-11 — принимаем и "Гр." и "Тр." (Tesseract путает Г/Т)
 schedule_lines = []
 recording = False
 group_found = False
 
-# Ищем разные варианты написания группы
-group_patterns = [
-    r'11[-\s]*11',
-    r'11\s*-\s*11',
-    r'Гр\.\s*11[-\s]*11',
-]
+# [ГТ]р\. — означает "Гр." ИЛИ "Тр."
+GROUP_PATTERN = r'[ГТ]р\.\s*11[-\s]*11'
+NEXT_GROUP_PATTERN = r'[ГТ]р\.\s*\d+[-\s]\d+'
 
 for line in lines:
     if not group_found:
-        for pattern in group_patterns:
-            if re.search(pattern, line):
-                recording = True
-                group_found = True
-                print(f"\n🎯 Найдена группа в строке: [{line}]")
-                break
+        if re.search(GROUP_PATTERN, line):
+            recording = True
+            group_found = True
+            print(f"🎯 Найдена группа: [{line}]")
+            continue
         continue
     
     if recording:
-        # Остановка при следующей группе
-        if re.search(r'Гр\.\s*\d+[-\s]\d+', line) and not re.search(r'11[-\s]*11', line):
+        # Стоп при следующей группе (но не та же 11-11)
+        if re.search(NEXT_GROUP_PATTERN, line) and not re.search(r'11[-\s]*11', line):
+            print(f"🛑 Следующая группа: [{line}]")
             break
         if line.strip():
             schedule_lines.append(line.strip())
 
-print(f"\n📋 Строк расписания после группы: {len(schedule_lines)}")
+print(f"📋 Строк расписания: {len(schedule_lines)}")
+for i, l in enumerate(schedule_lines[:15]):
+    print(f"  {i+1}: [{l}]")
 
+# 5. Парсинг пар
+# Формат: "1.Литература 407" или "1. Биология 003"
 pairs = []
-pair_num = 1
 
 for line in schedule_lines:
-    time_match = re.search(r'(\d{2}:\d{2})\s*[-–]\s*(\d{2}:\d{2})\s+(.*)', line)
-    if time_match:
-        start_time, end_time, subj_raw = time_match.groups()
-        subj = re.split(r'\s+[1-5]\s*\.', subj_raw)[0].strip()
-        
-        if not subj or subj in ['/', '-', '/-']:
-            subj = "Окно"
-        elif 'англ' in subj.lower() or 'немец' in subj.lower():
-            subj = "Англ.яз."
-        elif 'разговор' in subj.lower() and 'важн' in subj.lower():
-            subj = "Разговоры о важном"
-            start_time, end_time = "09:00", "10:00"
-        elif 'информатика' in subj.lower():
-            subj = "Информатика л\\з" if ('/' in subj or '\\' in subj) else "Информатика 27"
-                
-        pairs.append({
-            "num": pair_num,
-            "start": start_time,
-            "end": end_time,
-            "subject": subj
-        })
-        pair_num += 1
+    match = re.match(r'^\s*(\d+)\.\s*(.+)$', line)
+    if not match:
+        continue
+    
+    num_str = match.group(1)
+    rest = match.group(2).strip()
+    
+    try:
+        num = int(num_str)
+    except ValueError:
+        continue
+    
+    # Отделяем предмет от аудитории (число в конце)
+    subj_match = re.match(r'^(.+?)\s+(\d{2,4})\s*$', rest)
+    if subj_match:
+        subj_raw = subj_match.group(1).strip()
+    else:
+        subj_raw = rest
+    
+    # Стандартное время
+    start_time, end_time = STANDARD_TIMES.get(num, ("--:--", "--:--"))
+    
+    # Бизнес-правила
+    result = apply_business_rules(subj_raw, num)
+    if isinstance(result, tuple):
+        subj, start_time, end_time = result
+    else:
+        subj = result
+    
+    pairs.append({
+        "num": num,
+        "start": start_time,
+        "end": end_time,
+        "subject": subj
+    })
 
 print(f"\n🎓 Найдено пар: {len(pairs)}")
 for p in pairs:
     print(f"   {p['num']}. {p['start']}-{p['end']} {p['subject']}")
 
-# 7. Если пар не найдено — создаём файл с ошибкой для отладки
+# 6. Сохранение
+msk_tz = timezone(timedelta(hours=3))
+result = {
+    "pairs": pairs,
+    "last_updated": datetime.now(msk_tz).strftime("%H:%M"),
+    "debug_lines": schedule_lines[:10]
+}
+
+with open("schedule.json", "w", encoding="utf-8") as f:
+    json.dump(result, f, ensure_ascii=False, indent=2)
+
 if len(pairs) == 0:
-    error_result = {
-        "pairs": [],
-        "last_updated": datetime.now(timezone(timedelta(hours=3))).strftime("%H:%M"),
-        "error": "Группа 11-11 не найдена. Смотрите ocr_debug.txt",
-        "debug_first_lines": lines[:20]
-    }
-    with open("schedule.json", "w", encoding="utf-8") as f:
-        json.dump(error_result, f, ensure_ascii=False, indent=2)
     print("\n⚠️ Пары не найдены. Проверьте ocr_debug.txt")
 else:
-    msk_tz = timezone(timedelta(hours=3))
-    result = {
-        "pairs": pairs,
-        "last_updated": datetime.now(msk_tz).strftime("%H:%M")
-    }
-    with open("schedule.json", "w", encoding="utf-8") as f:
-        json.dump(result, f, ensure_ascii=False, indent=2)
     print("\n✅ schedule.json успешно сгенерирован.")
