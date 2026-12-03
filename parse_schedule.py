@@ -46,37 +46,12 @@ def preprocess(img):
     img = ImageEnhance.Sharpness(img).enhance(2.0)
     return img
 
-def crop_group_block(img):
-    """Находит заголовок 11-11 и кропает ТОЛЬКО его блок (одну колонку)."""
-    data = pytesseract.image_to_data(img, lang="rus+eng", output_type=pytesseract.Output.DICT)
+def crop_left_column(img):
+    """Жёсткий кроп левых 20% изображения — только колонка 11-11."""
     W, H = img.size
-    target = None
-    for i, t in enumerate(data['text']):
-        if re.search(r'11[-\s]*11', t):
-            target = {'x': data['left'][i], 'y': data['top'][i],
-                      'w': data['width'][i], 'h': data['height'][i]}
-            break
-    if target is None:
-        print("⚠️  image_to_data не нашёл 11-11 — fallback: левые 25% по высоте")
-        return img.crop((0, 0, int(W * 0.25), H))
-
-    x0 = max(0, target['x'] - 40)            # включить "Гр./Тр."
-    y0 = max(0, target['y'] - 10)
-
-    # Правая граница = левый край СЛЕДУЮЩЕЙ колонки групп (заголовок правее x0)
-    right_candidates = [data['left'][j] for j, t in enumerate(data['text'])
-                        if re.search(r'\d{1,2}-\d{2}', t) and data['top'][j] < target['y'] + 60
-                        and data['left'][j] > target['x'] + 30]
-    x1 = min(right_candidates) if right_candidates else min(W, x0 + int(W * 0.25))
-
-    # Нижняя граница = следующий заголовок группы в ЭТОЙ колонке (тот же x, ниже)
-    bottom_candidates = [data['top'][j] for j, t in enumerate(data['text'])
-                         if re.search(r'\d{1,2}-\d{2}', t) and abs(data['left'][j] - target['x']) < 40
-                         and data['top'][j] > target['y'] + 20]
-    y1 = min(bottom_candidates) - 5 if bottom_candidates else H
-
-    print(f"✂️  Блок 11-11: x[{x0}..{x1}] y[{y0}..{y1}]")
-    return img.crop((x0, y0, x1, y1))
+    crop_width = int(W * 0.20)  # 20% ширины
+    print(f"✂️  Кроп: x[0..{crop_width}] y[0..{H}] (20% ширины)")
+    return img.crop((0, 0, crop_width, H))
 
 def apply_business_rules(subj):
     s = subj.lower()
@@ -95,20 +70,20 @@ image = download_image()
 image.save("debug_original.jpg", "JPEG")
 image_processed = preprocess(image)
 
-# 2. 🔧 Точный кроп блока 11-11
-cropped = crop_group_block(image_processed)
+# 2. 🔧 Жёсткий кроп левой колонки
+cropped = crop_left_column(image_processed)
 cropped.save("debug_cropped.jpg", "JPEG")
 
-# 3. OCR только блока
+# 3. OCR только левой колонки
 text = pytesseract.image_to_string(cropped, lang="rus+eng", config="--psm 6")
 with open("ocr_debug.txt", "w", encoding="utf-8") as f:
     f.write(text)
 lines = [l.strip() for l in text.split('\n') if l.strip()]
-print(f"📄 Строк в блоке: {len(lines)}")
-for l in lines[:12]:
+print(f"📄 Строк в левой колонке: {len(lines)}")
+for l in lines[:15]:
     print(f"   [{l}]")
 
-# 4. Парсинг пар с РЕЗКОЙ склейки (бизнес-правило из ТЗ)
+# 4. Парсинг пар
 pairs = []
 for line in lines:
     m = re.match(r'^(\d+)\s*[.\-]\s*(.+)$', line)
@@ -117,10 +92,10 @@ for line in lines:
     num = int(m.group(1))
     rest = m.group(2).strip()
 
-    # ★ ГЛАВНОЕ: rezaem склейку колонок регуляркой из ТЗ
+    # Режем склейку колонок
     rest = re.split(r'\s+[1-5]\s*[.\-]', rest)[0].strip()
 
-    # Убираем аудиторию (число 2-4 цифры в конце)
+    # Убираем аудиторию
     subj_match = re.match(r'^(.+?)\s+\d{2,4}\s*$', rest)
     subj_raw = subj_match.group(1).strip() if subj_match else rest
 
