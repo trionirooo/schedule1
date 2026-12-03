@@ -1,7 +1,9 @@
-apply(plugin = "com.android.application")
-apply(plugin = "org.jetbrains.kotlin.android")
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
 
-configure<com.android.build.gradle.internal.dsl.BaseAppModuleExtension> {
+android {
     namespace = "com.example.schedulewidget"
     compileSdk = 34
 
@@ -14,7 +16,7 @@ configure<com.android.build.gradle.internal.dsl.BaseAppModuleExtension> {
     }
 
     buildTypes {
-        getByName("release") {
+        release {
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -27,11 +29,9 @@ configure<com.android.build.gradle.internal.dsl.BaseAppModuleExtension> {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-}
 
-configure<org.jetbrains.kotlin.gradle.dsl.KotlinAndroidProjectExtension> {
-    compilerOptions {
-        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    kotlinOptions {
+        jvmTarget = "17"
     }
 }
 
