@@ -19,8 +19,8 @@ import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
-import androidx.glance.layout.defaultWeight
 import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.padding
 import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
@@ -63,8 +63,8 @@ class ScheduleWidget : GlanceAppWidget() {
                     modifier = GlanceModifier.fillMaxSize(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Левая колонка (defaultWeight вместо несуществующего weight)
-                    Column(modifier = GlanceModifier.defaultWeight().padding(end = 8.dp)) {
+                    // Левая колонка
+                    Column(modifier = GlanceModifier.fillMaxWidth().padding(end = 8.dp)) {
                         Text(
                             text = data.optString("title", "НЕТ ДАННЫХ"),
                             style = TextStyle(
@@ -97,11 +97,11 @@ class ScheduleWidget : GlanceAppWidget() {
                         )
                     }
 
-                    // Разделитель-колонка. Пустые фигурные скобки {} — обязательны (баг #1)
+                    // Разделитель
                     Box(modifier = GlanceModifier.width(8.dp)) {}
 
                     // Правая колонка
-                    Column(modifier = GlanceModifier.defaultWeight().padding(start = 8.dp)) {
+                    Column(modifier = GlanceModifier.fillMaxWidth().padding(start = 8.dp)) {
                         Text(
                             text = data.optString("upcoming", "На сегодня всё 🎉"),
                             style = TextStyle(
