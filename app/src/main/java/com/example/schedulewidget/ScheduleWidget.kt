@@ -5,7 +5,6 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -19,7 +18,6 @@ import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
-import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
@@ -44,100 +42,88 @@ val JSON_URLS = listOf(
     "https://raw.githubusercontent.com/trionirooo/schedule1/main/schedule.json"
 )
 
-// iOS-палитра
-private val BG_GRADIENT_START = Color(0xFFFF9500)  // Оранжевый iOS
-private val BG_GRADIENT_END = Color(0xFFFFCC00)     // Жёлтый iOS
-private val GLASS_WHITE = Color(0x40FFFFFF)         // Полупрозрачное стекло
-private val GLASS_BORDER = Color(0x60FFFFFF)        // Тонкая граница стекла
+// Серая iOS-палитра
+private val BG_DARK = Color(0xFF1C1C1E)
+private val GLASS_CARD = Color(0x28FFFFFF)
+private val GLASS_BORDER = Color(0x15FFFFFF)
 private val TEXT_PRIMARY = Color(0xFFFFFFFF)
-private val TEXT_SECONDARY = Color(0xCCFFFFFF)
-private val TEXT_ACCENT = Color(0xFFFFE066)
+private val TEXT_SECONDARY = Color(0x99FFFFFF)
+private val TEXT_DIM = Color(0x66FFFFFF)
+private val TEXT_ACCENT = Color(0xFFD1D1D6)
 
 class ScheduleWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val data = getRealTimeData(context)
 
         provideContent {
-            // Градиентный фон (iOS-стиль)
             Box(
                 modifier = GlanceModifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(BG_GRADIENT_START, BG_GRADIENT_END)
-                        )
-                    )
-                    .padding(12.dp)
+                    .background(ColorProvider(BG_DARK))
+                    .padding(14.dp)
             ) {
                 Column(
                     modifier = GlanceModifier.fillMaxSize(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Верхний индикатор
-                    Row(
-                        modifier = GlanceModifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = data.optString("emoji", "📚"),
-                            style = TextStyle(fontSize = 28.sp)
-                        )
-                    }
+                    // Эмодзи-индикатор
+                    Text(
+                        text = data.optString("emoji", "📚"),
+                        style = TextStyle(fontSize = 26.sp)
+                    )
 
-                    Spacer(modifier = GlanceModifier.height(8.dp))
+                    Spacer(modifier = GlanceModifier.height(10.dp))
 
-                    // Заголовок статуса
+                    // Статус (мелким, приглушённым)
                     Text(
                         text = data.optString("title", "НЕТ ДАННЫХ"),
                         style = TextStyle(
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.Medium,
-                            color = ColorProvider(TEXT_SECONDARY),
-                            letterSpacing = 1.5.sp
+                            color = ColorProvider(TEXT_DIM)
                         )
                     )
 
                     Spacer(modifier = GlanceModifier.height(4.dp))
 
-                    // Время (крупно, как в iOS)
+                    // Время (крупно, как в iOS Lock Screen)
                     Text(
                         text = data.optString("time", "--:--"),
                         style = TextStyle(
-                            fontSize = 32.sp,
+                            fontSize = 30.sp,
                             fontWeight = FontWeight.Bold,
                             color = ColorProvider(TEXT_PRIMARY)
                         )
                     )
 
-                    Spacer(modifier = GlanceModifier.height(8.dp))
+                    Spacer(modifier = GlanceModifier.height(10.dp))
 
                     // Стеклянная карточка с предметом
                     Box(
                         modifier = GlanceModifier
                             .fillMaxWidth()
-                            .background(GLASS_WHITE)
-                            .padding(12.dp),
+                            .background(ColorProvider(GLASS_CARD))
+                            .padding(14.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = data.optString("subject", "Загрузка..."),
                             style = TextStyle(
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
                                 color = ColorProvider(TEXT_PRIMARY)
                             )
                         )
                     }
 
-                    Spacer(modifier = GlanceModifier.height(8.dp))
+                    Spacer(modifier = GlanceModifier.height(10.dp))
 
-                    // Подсказка (осталось/через)
+                    // Подсказка
                     Text(
                         text = data.optString("hint", ""),
                         style = TextStyle(
-                            fontSize = 12.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                             color = ColorProvider(TEXT_ACCENT)
                         )
@@ -149,8 +135,8 @@ class ScheduleWidget : GlanceAppWidget() {
                     Text(
                         text = data.optString("pair_num", ""),
                         style = TextStyle(
-                            fontSize = 10.sp,
-                            color = ColorProvider(TEXT_SECONDARY)
+                            fontSize = 9.sp,
+                            color = ColorProvider(TEXT_DIM)
                         )
                     )
                 }
@@ -163,14 +149,7 @@ class ScheduleWidget : GlanceAppWidget() {
         val cachedJson = prefs.getString("schedule_data", null)
 
         if (cachedJson == null) {
-            return JSONObject("""{
-                "title":"ЗАГРУЗКА",
-                "time":"--:--",
-                "subject":"Подождите...",
-                "hint":"30 секунд",
-                "emoji":"⏳",
-                "pair_num":""
-            }""")
+            return JSONObject("""{"title":"ЗАГРУЗКА","time":"--:--","subject":"Подождите...","hint":"30 секунд","emoji":"⏳","pair_num":""}""")
         }
 
         return try {
@@ -178,14 +157,7 @@ class ScheduleWidget : GlanceAppWidget() {
             val pairs = root.getJSONArray("pairs")
 
             if (pairs.length() == 0) {
-                return JSONObject("""{
-                    "title":"ВЫХОДНОЙ",
-                    "time":"—",
-                    "subject":"Пар нет",
-                    "hint":"Отдыхайте 🌴",
-                    "emoji":"☕",
-                    "pair_num":""
-                }""")
+                return JSONObject("""{"title":"ВЫХОДНОЙ","time":"—","subject":"Пар нет","hint":"Отдыхайте","emoji":"☕","pair_num":""}""")
             }
 
             val now = Calendar.getInstance()
@@ -248,14 +220,7 @@ class ScheduleWidget : GlanceAppWidget() {
 
             result
         } catch (e: Exception) {
-            JSONObject("""{
-                "title":"ОШИБКА",
-                "time":"--:--",
-                "subject":"Данные биты",
-                "hint":"Обновите парсер",
-                "emoji":"⚠️",
-                "pair_num":""
-            }""")
+            JSONObject("""{"title":"ОШИБКА","time":"--:--","subject":"Данные биты","hint":"Обновите парсер","emoji":"⚠️","pair_num":""}""")
         }
     }
 
