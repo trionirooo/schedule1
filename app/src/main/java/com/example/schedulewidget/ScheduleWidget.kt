@@ -11,7 +11,6 @@ import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.appwidget.GlanceAppWidget
-import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.updateAll
@@ -45,7 +44,6 @@ val JSON_URLS = listOf(
     "https://raw.githubusercontent.com/trionirooo/schedule1/main/schedule.json"
 )
 
-// Полностью прозрачный фон + стеклянные карточки (glassmorphism)
 private val GLASS = Color(0x33FFFFFF)
 private val GLASS_DARK = Color(0x66000000)
 private val TEXT_PRIMARY = Color(0xFFFFFFFF)
@@ -57,7 +55,6 @@ class ScheduleWidget : GlanceAppWidget() {
         val data = getRealTimeData(context)
 
         provideContent {
-            // БЕЗ background — прозрачный, видны обои
             Column(
                 modifier = GlanceModifier
                     .fillMaxSize()
@@ -65,7 +62,6 @@ class ScheduleWidget : GlanceAppWidget() {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Эмодзи в стеклянной карточке
                 Box(
                     modifier = GlanceModifier
                         .background(ColorProvider(GLASS))
@@ -80,7 +76,6 @@ class ScheduleWidget : GlanceAppWidget() {
 
                 Spacer(modifier = GlanceModifier.height(8.dp))
 
-                // Время в стеклянной карточке
                 Box(
                     modifier = GlanceModifier
                         .fillMaxWidth()
@@ -88,9 +83,7 @@ class ScheduleWidget : GlanceAppWidget() {
                         .padding(10.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             text = data.optString("title", "").uppercase(),
                             style = TextStyle(
@@ -112,7 +105,6 @@ class ScheduleWidget : GlanceAppWidget() {
 
                 Spacer(modifier = GlanceModifier.height(8.dp))
 
-                // Предмет в стеклянной карточке
                 Box(
                     modifier = GlanceModifier
                         .fillMaxWidth()
@@ -132,7 +124,6 @@ class ScheduleWidget : GlanceAppWidget() {
 
                 Spacer(modifier = GlanceModifier.height(8.dp))
 
-                // Таймер
                 Text(
                     text = data.optString("countdown", ""),
                     style = TextStyle(
@@ -152,7 +143,6 @@ class ScheduleWidget : GlanceAppWidget() {
                     )
                 )
 
-                // Статус загрузки (для отладки)
                 Text(
                     text = data.optString("debug", ""),
                     style = TextStyle(
@@ -170,7 +160,15 @@ class ScheduleWidget : GlanceAppWidget() {
         val lastError = prefs.getString("last_error", "") ?: ""
 
         if (cachedJson == null) {
-            return JSONObject("""{"title":"ЗАГРУЗКА","time":"--:--","subject":"Жди...","countdown":"⏳","emoji":"⌛","pair_num":"","debug":"$lastError"}""")
+            val r = JSONObject()
+            r.put("title", "ЗАГРУЗКА")
+            r.put("time", "--:--")
+            r.put("subject", "Жди...")
+            r.put("countdown", "⏳")
+            r.put("emoji", "⌛")
+            r.put("pair_num", "")
+            r.put("debug", lastError)
+            return r
         }
 
         return try {
@@ -178,29 +176,39 @@ class ScheduleWidget : GlanceAppWidget() {
             val pairs = root.getJSONArray("pairs")
 
             if (pairs.length() == 0) {
-                return JSONObject("""{"title":"ВЫХОДНОЙ","time":"—","subject":"Пар нет","countdown":"☕","emoji":"🌴","pair_num":"","debug":""}""")
+                val r = JSONObject()
+                r.put("title", "ВЫХОДНОЙ")
+                r.put("time", "—")
+                r.put("subject", "Пар нет")
+                r.put("countdown", "☕")
+                r.put("emoji", "🌴")
+                r.put("pair_num", "")
+                r.put("debug", "")
+                return r
             }
 
             val now = Calendar.getInstance()
-            val currentMins = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
-            val currentSecs = now.get(Calendar.SECOND)
-            val totalSecs = currentMins * 60 + currentSecs
+            val currentMins: Int = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
+            val currentSecs: Int = now.get(Calendar.SECOND)
+            val totalSecs: Int = currentMins * 60 + currentSecs
 
             var currentPair: JSONObject? = null
             var nextPair: JSONObject? = null
             var state = "DONE"
-            var currentIndex = -1
+            var currentIndex: Int = -1
+            val pairCount: Int = pairs.length()
 
-            for (i in 0 until pairs.length()) {
+            var i: Int = 0
+            while (i < pairCount) {
                 val pair = pairs.getJSONObject(i)
-                val startMins = timeToMinutes(pair.getString("start"))
-                val endMins = timeToMinutes(pair.getString("end"))
+                val startMins: Int = timeToMinutes(pair.getString("start"))
+                val endMins: Int = timeToMinutes(pair.getString("end"))
 
                 if (totalSecs >= startMins * 60 && totalSecs < endMins * 60) {
                     currentPair = pair
                     currentIndex = i
                     state = "CURRENT"
-                    if (i + 1 < pairs.length()) {
+                    if (i + 1 < pairCount) {
                         nextPair = pairs.getJSONObject(i + 1)
                     }
                     break
@@ -210,28 +218,29 @@ class ScheduleWidget : GlanceAppWidget() {
                     currentIndex = i
                     break
                 }
+                i++
             }
 
             val result = JSONObject()
 
             if (state == "CURRENT" && currentPair != null) {
-                val endMins = timeToMinutes(currentPair.getString("end"))
-                val remainingSecs = endMins * 60 - totalSecs
+                val endMins: Int = timeToMinutes(currentPair.getString("end"))
+                val remainingSecs: Int = endMins * 60 - totalSecs
                 result.put("title", "идёт")
                 result.put("time", currentPair.getString("start") + " – " + currentPair.getString("end"))
                 result.put("subject", currentPair.getString("subject"))
                 result.put("countdown", String.format("%02d:%02d", remainingSecs / 60, remainingSecs % 60))
                 result.put("emoji", "📖")
-                result.put("pair_num", "пара " + (currentIndex + 1) + " из " + pairs.length())
+                result.put("pair_num", "пара " + (currentIndex + 1).toString() + " из " + pairCount.toString())
             } else if (state == "NEXT" && nextPair != null) {
-                val startMins = timeToMinutes(nextPair.getString("start"))
-                val untilSecs = startMins * 60 - totalSecs
+                val startMins: Int = timeToMinutes(nextPair.getString("start"))
+                val untilSecs: Int = startMins * 60 - totalSecs
                 result.put("title", "следующий")
                 result.put("time", nextPair.getString("start") + " – " + nextPair.getString("end"))
                 result.put("subject", nextPair.getString("subject"))
                 result.put("countdown", String.format("%02d:%02d", untilSecs / 60, untilSecs % 60))
                 result.put("emoji", "⏰")
-                result.put("pair_num", "пара " + (currentIndex + 1) + " из " + pairs.length())
+                result.put("pair_num", "пара " + (currentIndex + 1).toString() + " из " + pairCount.toString())
             } else {
                 result.put("title", "готово")
                 result.put("time", "—")
@@ -243,7 +252,15 @@ class ScheduleWidget : GlanceAppWidget() {
             result.put("debug", "")
             result
         } catch (e: Exception) {
-            JSONObject("""{"title":"ОШИБКА","time":"--:--","subject":"JSON бит","countdown":"","emoji":"⚠️","pair_num":"","debug":"${e.message}"}""")
+            val r = JSONObject()
+            r.put("title", "ОШИБКА")
+            r.put("time", "--:--")
+            r.put("subject", "JSON бит")
+            r.put("countdown", "")
+            r.put("emoji", "⚠️")
+            r.put("pair_num", "")
+            r.put("debug", e.message ?: "")
+            r
         }
     }
 
@@ -260,15 +277,6 @@ class ScheduleWidgetReceiver : GlanceAppWidgetReceiver() {
         super.onEnabled(context)
         forceDownload(context)
         scheduleNextTick(context)
-    }
-
-    override fun onUpdate(
-        context: Context,
-        glanceAppWidgetManager: GlanceAppWidgetManager,
-        appWidgetIds: IntArray
-    ) {
-        super.onUpdate(context, glanceAppWidgetManager, appWidgetIds)
-        forceDownload(context)
     }
 }
 
@@ -296,12 +304,12 @@ fun forceDownload(context: Context) {
                     val response = connection.inputStream.bufferedReader().use { it.readText() }
                     prefs.edit()
                         .putString("schedule_data", response)
-                        .putString("last_error", "OK:" + url.substringAfterLast("/").substringBefore("."))
+                        .putString("last_error", "OK")
                         .apply()
                     ScheduleWidget().updateAll(context)
                     return@launch
                 } else {
-                    error += code + " "
+                    error += code.toString() + " "
                 }
             } catch (e: Exception) {
                 error += e.javaClass.simpleName + " "
