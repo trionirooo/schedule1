@@ -4,30 +4,23 @@
       "num": 1,
       "start": "08:30",
       "end": "10:00",
-      "subject": "Математика (113)",
-      "room": "113"
+      "subject": "Окно",
+      "room": null
     },
     {
       "num": 2,
       "start": "10:10",
       "end": "11:40",
-      "subject": "Информатика л\\з",
-      "room": null
-    },
-    {
-      "num": 3,
-      "start": "12:30",
-      "end": "14:00",
-      "subject": "Англ.яз.",
-      "room": null
+      "subject": "Математика 113 З.История (318)",
+      "room": "318"
     },
     {
       "num": 4,
       "start": "14:10",
       "end": "15:40",
-      "subject": "Информатика л\\з",
+      "subject": "Химия 304 Гр. 32-12",
       "room": null
     }
   ],
-  "last_updated": "03:06"
+  "last_updated": "08:02"
 }
