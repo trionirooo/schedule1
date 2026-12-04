@@ -17,20 +17,20 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-          cache-read-only: false
+
+      - name: Accept SDK licenses
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses 2>/dev/null || true
 
       - name: Build Debug APK (with retry)
         run: |
           for i in 1 2 3 4 5; do
             echo "=== Attempt $i ==="
-            if gradle assembleDebug --no-daemon --stacktrace; then
+            if gradle assembleDebug --no-daemon --stacktrace 2>&1; then
               echo "Build succeeded on attempt $i"
               exit 0
             fi
