@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -18,7 +19,11 @@ import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
+import androidx.glance.layout.Row
+import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.fillMaxWidth
+import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
@@ -34,61 +39,118 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Calendar
 
-// Несколько URL для fallback
 val JSON_URLS = listOf(
     "https://cdn.jsdelivr.net/gh/trionirooo/schedule1@main/schedule.json",
-    "https://raw.githubusercontent.com/trionirooo/schedule1/main/schedule.json",
-    "https://github.com/trionirooo/schedule1/raw/main/schedule.json"
+    "https://raw.githubusercontent.com/trionirooo/schedule1/main/schedule.json"
 )
 
-private val GOLD = ColorProvider(Color(0xFFC08538))
-private val WHITE = ColorProvider(Color(0xFFFFFFFF))
-private val LIGHT_WHITE = ColorProvider(Color(0xE6FFFFFF))
+// iOS-палитра
+private val BG_GRADIENT_START = Color(0xFFFF9500)  // Оранжевый iOS
+private val BG_GRADIENT_END = Color(0xFFFFCC00)     // Жёлтый iOS
+private val GLASS_WHITE = Color(0x40FFFFFF)         // Полупрозрачное стекло
+private val GLASS_BORDER = Color(0x60FFFFFF)        // Тонкая граница стекла
+private val TEXT_PRIMARY = Color(0xFFFFFFFF)
+private val TEXT_SECONDARY = Color(0xCCFFFFFF)
+private val TEXT_ACCENT = Color(0xFFFFE066)
 
 class ScheduleWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val data = getRealTimeData(context)
 
         provideContent {
+            // Градиентный фон (iOS-стиль)
             Box(
                 modifier = GlanceModifier
                     .fillMaxSize()
-                    .background(GOLD)
-                    .padding(16.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(BG_GRADIENT_START, BG_GRADIENT_END)
+                        )
+                    )
+                    .padding(12.dp)
             ) {
                 Column(
                     modifier = GlanceModifier.fillMaxSize(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalAlignment = Alignment.Start
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    // Верхний индикатор
+                    Row(
+                        modifier = GlanceModifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = data.optString("emoji", "📚"),
+                            style = TextStyle(fontSize = 28.sp)
+                        )
+                    }
+
+                    Spacer(modifier = GlanceModifier.height(8.dp))
+
+                    // Заголовок статуса
                     Text(
                         text = data.optString("title", "НЕТ ДАННЫХ"),
                         style = TextStyle(
-                            fontSize = 12.sp,
-                            color = LIGHT_WHITE
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = ColorProvider(TEXT_SECONDARY),
+                            letterSpacing = 1.5.sp
                         )
                     )
+
+                    Spacer(modifier = GlanceModifier.height(4.dp))
+
+                    // Время (крупно, как в iOS)
                     Text(
                         text = data.optString("time", "--:--"),
                         style = TextStyle(
-                            fontSize = 24.sp,
+                            fontSize = 32.sp,
                             fontWeight = FontWeight.Bold,
-                            color = WHITE
+                            color = ColorProvider(TEXT_PRIMARY)
                         )
                     )
-                    Text(
-                        text = data.optString("subject", "Загрузка..."),
-                        style = TextStyle(
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = WHITE
+
+                    Spacer(modifier = GlanceModifier.height(8.dp))
+
+                    // Стеклянная карточка с предметом
+                    Box(
+                        modifier = GlanceModifier
+                            .fillMaxWidth()
+                            .background(GLASS_WHITE)
+                            .padding(12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = data.optString("subject", "Загрузка..."),
+                            style = TextStyle(
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ColorProvider(TEXT_PRIMARY)
+                            )
                         )
-                    )
+                    }
+
+                    Spacer(modifier = GlanceModifier.height(8.dp))
+
+                    // Подсказка (осталось/через)
                     Text(
                         text = data.optString("hint", ""),
                         style = TextStyle(
                             fontSize = 12.sp,
-                            color = LIGHT_WHITE
+                            fontWeight = FontWeight.Medium,
+                            color = ColorProvider(TEXT_ACCENT)
+                        )
+                    )
+
+                    Spacer(modifier = GlanceModifier.height(4.dp))
+
+                    // Номер пары
+                    Text(
+                        text = data.optString("pair_num", ""),
+                        style = TextStyle(
+                            fontSize = 10.sp,
+                            color = ColorProvider(TEXT_SECONDARY)
                         )
                     )
                 }
@@ -101,7 +163,14 @@ class ScheduleWidget : GlanceAppWidget() {
         val cachedJson = prefs.getString("schedule_data", null)
 
         if (cachedJson == null) {
-            return JSONObject("""{"title":"ЗАГРУЗКА...","time":"--:--","subject":"Получаю данные","hint":"Подождите 30 сек"}""")
+            return JSONObject("""{
+                "title":"ЗАГРУЗКА",
+                "time":"--:--",
+                "subject":"Подождите...",
+                "hint":"30 секунд",
+                "emoji":"⏳",
+                "pair_num":""
+            }""")
         }
 
         return try {
@@ -109,7 +178,14 @@ class ScheduleWidget : GlanceAppWidget() {
             val pairs = root.getJSONArray("pairs")
 
             if (pairs.length() == 0) {
-                return JSONObject("""{"title":"ПАРЫ ОКОНЧЕНЫ","time":"--:--","subject":"Отдых","hint":"На сегодня всё"}""")
+                return JSONObject("""{
+                    "title":"ВЫХОДНОЙ",
+                    "time":"—",
+                    "subject":"Пар нет",
+                    "hint":"Отдыхайте 🌴",
+                    "emoji":"☕",
+                    "pair_num":""
+                }""")
             }
 
             val now = Calendar.getInstance()
@@ -118,6 +194,7 @@ class ScheduleWidget : GlanceAppWidget() {
             var currentPair: JSONObject? = null
             var nextPair: JSONObject? = null
             var state = "DONE"
+            var currentIndex = -1
 
             for (i in 0 until pairs.length()) {
                 val pair = pairs.getJSONObject(i)
@@ -126,6 +203,7 @@ class ScheduleWidget : GlanceAppWidget() {
 
                 if (currentMins >= startMins && currentMins < endMins) {
                     currentPair = pair
+                    currentIndex = i
                     state = "CURRENT"
                     if (i + 1 < pairs.length()) {
                         nextPair = pairs.getJSONObject(i + 1)
@@ -134,6 +212,7 @@ class ScheduleWidget : GlanceAppWidget() {
                 } else if (currentMins < startMins) {
                     nextPair = pair
                     state = "NEXT"
+                    currentIndex = i
                     break
                 }
             }
@@ -141,27 +220,42 @@ class ScheduleWidget : GlanceAppWidget() {
             val result = JSONObject()
 
             if (state == "CURRENT" && currentPair != null) {
-                result.put("title", "СЕЙЧАС ИДЁТ")
+                val endMins = timeToMinutes(currentPair.getString("end"))
+                val remaining = endMins - currentMins
+                result.put("title", "ИДЁТ УРОК")
                 result.put("time", currentPair.getString("start") + " – " + currentPair.getString("end"))
                 result.put("subject", currentPair.getString("subject"))
-                val endMins = timeToMinutes(currentPair.getString("end"))
-                result.put("hint", "осталось " + (endMins - currentMins) + " мин")
+                result.put("hint", "осталось " + remaining + " мин")
+                result.put("emoji", "📖")
+                result.put("pair_num", "пара " + (currentIndex + 1) + " из " + pairs.length())
             } else if (state == "NEXT" && nextPair != null) {
+                val startMins = timeToMinutes(nextPair.getString("start"))
+                val until = startMins - currentMins
                 result.put("title", "СЛЕДУЮЩИЙ УРОК")
                 result.put("time", nextPair.getString("start") + " – " + nextPair.getString("end"))
                 result.put("subject", nextPair.getString("subject"))
-                val startMins = timeToMinutes(nextPair.getString("start"))
-                result.put("hint", "через " + (startMins - currentMins) + " мин")
+                result.put("hint", "через " + until + " мин")
+                result.put("emoji", "⏰")
+                result.put("pair_num", "пара " + (currentIndex + 1) + " из " + pairs.length())
             } else {
-                result.put("title", "ПАРЫ ОКОНЧЕНЫ")
-                result.put("time", "--:--")
-                result.put("subject", "Отдых")
-                result.put("hint", "На сегодня всё")
+                result.put("title", "ДЕНЬ ОКОНЧЕН")
+                result.put("time", "—")
+                result.put("subject", "Свободен")
+                result.put("hint", "Завтра новый день")
+                result.put("emoji", "🌙")
+                result.put("pair_num", "")
             }
 
             result
         } catch (e: Exception) {
-            JSONObject("""{"title":"ОШИБКА","time":"--:--","subject":"Данные повреждены","hint":"Проверьте JSON"}""")
+            JSONObject("""{
+                "title":"ОШИБКА",
+                "time":"--:--",
+                "subject":"Данные биты",
+                "hint":"Обновите парсер",
+                "emoji":"⚠️",
+                "pair_num":""
+            }""")
         }
     }
 
@@ -176,7 +270,6 @@ class ScheduleWidgetReceiver : GlanceAppWidgetReceiver() {
 
     override fun onEnabled(context: Context) {
         super.onEnabled(context)
-        // Мгновенная загрузка при первом добавлении
         CoroutineScope(Dispatchers.Main + SupervisorJob()).launch {
             downloadAndSave(context)
             ScheduleWidget().updateAll(context)
