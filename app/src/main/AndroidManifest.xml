@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:allowBackup="true"
-        android:icon="@android:drawable/ic_menu_my_calendar"
-        android:label="Расписание 11-11"
+        android:label="Расписание"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.DeviceDefault">
-        
+        android:theme="@style/Theme.ScheduleWidget">
+
         <receiver
             android:name=".ScheduleWidgetReceiver"
             android:exported="true">
@@ -24,7 +24,14 @@
                 android:resource="@xml/widget_info" />
         </receiver>
 
-        <receiver android:name=".TickReceiver" android:exported="false" />
+        <receiver
+            android:name=".TickReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.example.schedulewidget.ACTION_TICK" />
+            </intent-filter>
+        </receiver>
 
     </application>
+
 </manifest>
