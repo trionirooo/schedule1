@@ -111,45 +111,30 @@ def crop_block(img, headers):
     return img.crop((left, top, right, bottom))
 
 
-def extract_subject_from_line(line_text, expected_num):
+def extract_subject_for_pair(text, pair_num):
     """
-    Из строки вида "2.Математика 113 3.История 318" извлекает только предмет для expected_num.
-    Возвращает (subject_base, room).
+    Извлекает предмет для пары pair_num из склеенного текста.
+    Ищет "N." и берёт всё до следующего "M." где M != N.
     """
-    # Находим "N." где N = expected_num
-    pattern = r"^" + str(expected_num) + r"\s*[.]\s*(.*)$"
-    m = re.match(pattern, line_text)
+    pattern = r"\b" + str(pair_num) + r"\s*[.]\s*(.*?)(?=\s+[1-6]\s*[.]|$)"
+    m = re.search(pattern, text, re.DOTALL)
     if not m:
-        return None, None
+        return None
     
-    rest = m.group(1).strip()
+    subj_raw = m.group(1).strip()
     
-    # Режем по следующему номеру пары: " 3." или " 4." и т.д.
-    # Берём всё до первого " N." где N != expected_num
-    parts = re.split(r"\s+([1-6])\s*[.]", rest)
-    # parts[0] = текст до первого номера, parts[1] = номер, parts[2] = текст после
-    subj_raw = parts[0].strip()
+    # Убираем пробелы и переносы строк
+    subj_raw = re.sub(r"\s+", " ", subj_raw).strip()
     
-    # Если прочерк или пусто
-    if not subj_raw or subj_raw in ["-", "—", "/-", "/--"]:
-        return "Окно", None
-    
-    # Отделяем аудиторию (последние 2-4 цифры)
-    m_room = re.match(r"^(.+?)\s+(\d{2,4})\s*$", subj_raw)
-    if m_room:
-        base = m_room.group(1).strip()
-        room = m_room.group(2)
-    else:
-        base = subj_raw
-        room = None
-    
-    return base, room
+    return subj_raw
 
 
 def apply_rules(base, room):
     if base is None:
         return "Окно", None, None
     s = base.lower()
+    if not base or base in ["-", "—", "/-", "/--"]:
+        return "Окно", None, None
     if "разговор" in s and "важн" in s:
         return "Разговоры о важном", room, ("09:00", "10:00")
     if "англ" in s or "немец" in s:
@@ -167,32 +152,33 @@ def parse_cropped(img):
     print(text)
 
     pairs = []
-    lines = text.split("\n")
     
-    for expected_num in range(1, 7):
-        # Ищем строку, начинающуюся с "N."
-        found_line = None
-        for line in lines:
-            line = line.strip()
-            if re.match(r"^" + str(expected_num) + r"\s*[.]", line):
-                found_line = line
-                break
+    for pair_num in range(1, 7):
+        subj_raw = extract_subject_for_pair(text, pair_num)
         
-        if found_line is None:
+        if subj_raw is None:
             continue
         
-        print("  Looking for pair " + str(expected_num) + ": [" + found_line + "]")
+        print("  Pair " + str(pair_num) + ": raw=[" + subj_raw + "]")
         
-        base, room = extract_subject_from_line(found_line, expected_num)
+        # Отделяем аудиторию
+        m_room = re.match(r"^(.+?)\s+(\d{2,4})\s*$", subj_raw)
+        if m_room:
+            base = m_room.group(1).strip()
+            room = m_room.group(2)
+        else:
+            base = subj_raw
+            room = None
+        
         subj, room, to = apply_rules(base, room)
-        start, end = to if to else BELLS.get(str(expected_num), ("--:--", "--:--"))
+        start, end = to if to else BELLS.get(str(pair_num), ("--:--", "--:--"))
         
         display = subj
         if room and room not in subj:
             display = subj + " (" + room + ")"
         
-        pairs.append({"num": expected_num, "start": start, "end": end, "subject": display, "room": room})
-        print("    -> " + str(expected_num) + ". " + display)
+        pairs.append({"num": pair_num, "start": start, "end": end, "subject": display, "room": room})
+        print("    -> " + str(pair_num) + ". " + display)
 
     return pairs
 
