@@ -96,36 +96,34 @@ def crop_block(img, headers):
     gx, gy = target["x"], target["y"]
     W, H = img.size
 
+    # Ширина одной колонки = половина расстояния до следующей колонки
     right_candidates = [h["x"] for h in headers if h["x"] > gx + 50]
-    gx_right = min(right_candidates) if right_candidates else W
+    if right_candidates:
+        next_x = min(right_candidates)
+        col_width = (next_x - gx) // 2
+    else:
+        col_width = 400
 
     down_candidates = [h["y"] for h in headers if abs(h["x"] - gx) < 60 and h["y"] > gy + 20]
     gy_end = min(down_candidates) if down_candidates else H
 
-    left = max(0, gx - 40)
+    left = max(0, gx - 20)
     top = max(0, gy - 30)
-    right = max(left + 200, gx_right + 20)
+    right = left + col_width
     bottom = max(top + 200, gy_end + 30)
 
     print("Crop box: L=" + str(left) + " T=" + str(top) + " R=" + str(right) + " B=" + str(bottom))
+    print("Column width: " + str(col_width))
     return img.crop((left, top, right, bottom))
 
 
 def extract_subject_for_pair(text, pair_num):
-    """
-    Извлекает предмет для пары pair_num из склеенного текста.
-    Ищет "N." и берёт всё до следующего "M." где M != N.
-    """
     pattern = r"\b" + str(pair_num) + r"\s*[.]\s*(.*?)(?=\s+[1-6]\s*[.]|$)"
     m = re.search(pattern, text, re.DOTALL)
     if not m:
         return None
-    
     subj_raw = m.group(1).strip()
-    
-    # Убираем пробелы и переносы строк
     subj_raw = re.sub(r"\s+", " ", subj_raw).strip()
-    
     return subj_raw
 
 
@@ -152,16 +150,15 @@ def parse_cropped(img):
     print(text)
 
     pairs = []
-    
+
     for pair_num in range(1, 7):
         subj_raw = extract_subject_for_pair(text, pair_num)
-        
+
         if subj_raw is None:
             continue
-        
+
         print("  Pair " + str(pair_num) + ": raw=[" + subj_raw + "]")
-        
-        # Отделяем аудиторию
+
         m_room = re.match(r"^(.+?)\s+(\d{2,4})\s*$", subj_raw)
         if m_room:
             base = m_room.group(1).strip()
@@ -169,14 +166,14 @@ def parse_cropped(img):
         else:
             base = subj_raw
             room = None
-        
+
         subj, room, to = apply_rules(base, room)
         start, end = to if to else BELLS.get(str(pair_num), ("--:--", "--:--"))
-        
+
         display = subj
         if room and room not in subj:
             display = subj + " (" + room + ")"
-        
+
         pairs.append({"num": pair_num, "start": start, "end": end, "subject": display, "room": room})
         print("    -> " + str(pair_num) + ". " + display)
 
