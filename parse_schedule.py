@@ -185,7 +185,7 @@ def apply_rules(base, room):
         return "Англ.яз.", room, None
     if "информатик" in s:
         if "/" in base or chr(92) in base:
-        return "Информатика л/з", room, None
+            return "Информатика л/з", room, None
         return "Информатика 27", room, None
     return base, room, None
 
