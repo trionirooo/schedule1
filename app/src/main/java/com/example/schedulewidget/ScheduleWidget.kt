@@ -31,7 +31,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -40,8 +39,7 @@ import java.util.Calendar
 val JSON_URLS = listOf(
     "https://trionirooo.github.io/schedule1/schedule.json",
     "https://raw.githack.com/trionirooo/schedule1/main/schedule.json",
-    "https://cdn.jsdelivr.net/gh/trionirooo/schedule1@main/schedule.json",
-    "https://raw.githubusercontent.com/trionirooo/schedule1/main/schedule.json"
+    "https://cdn.jsdelivr.net/gh/trionirooo/schedule1@main/schedule.json"
 )
 
 private val GLASS = Color(0x33FFFFFF)
