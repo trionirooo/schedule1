@@ -4,23 +4,30 @@
       "num": 1,
       "start": "08:30",
       "end": "10:00",
-      "subject": "- 1",
+      "subject": "Математика 113 1",
       "room": null
     },
     {
       "num": 2,
       "start": "10:10",
       "end": "11:40",
-      "subject": "Математика 113 2",
+      "subject": "Информатика л\\з",
+      "room": null
+    },
+    {
+      "num": 3,
+      "start": "12:30",
+      "end": "14:00",
+      "subject": "Англ.яз.",
       "room": null
     },
     {
       "num": 4,
       "start": "14:10",
       "end": "15:40",
-      "subject": "Химия 304 4",
+      "subject": "Информатика л\\з",
       "room": null
     }
   ],
-  "last_updated": "02:57"
+  "last_updated": "03:01"
 }
