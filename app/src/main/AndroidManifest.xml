@@ -10,8 +10,7 @@
     <application
         android:allowBackup="true"
         android:label="Расписание"
-        android:supportsRtl="true"
-        android:theme="@style/Theme.ScheduleWidget">
+        android:supportsRtl="true">
 
         <receiver
             android:name=".ScheduleWidgetReceiver"
