@@ -4,8 +4,8 @@
       "num": 1,
       "start": "08:30",
       "end": "10:00",
-      "subject": "Математика 113 1",
-      "room": null
+      "subject": "Математика (113)",
+      "room": "113"
     },
     {
       "num": 2,
@@ -29,5 +29,5 @@
       "room": null
     }
   ],
-  "last_updated": "03:01"
+  "last_updated": "03:06"
 }
