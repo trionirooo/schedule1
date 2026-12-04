@@ -18,13 +18,11 @@ import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
-import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
-import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
@@ -39,18 +37,22 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Calendar
 
+// URL'ы по приоритету: GitHub Pages работает в РФ без VPN
 val JSON_URLS = listOf(
+    "https://trionirooo.github.io/schedule1/schedule.json",
+    "https://raw.githack.com/trionirooo/schedule1/main/schedule.json",
     "https://cdn.jsdelivr.net/gh/trionirooo/schedule1@main/schedule.json",
-    "https://raw.githubusercontent.com/trionirooo/schedule1/main/schedule.json"
+    "https://raw.githubusercontent.com/trionirooo/schedule1/main/schedule.json",
+    "https://github.com/trionirooo/schedule1/raw/main/schedule.json"
 )
 
-// iOS 18 полупрозрачная палитра
-private val BG_TRANSPARENT = Color(0x501C1C1E)  // 31% непрозрачности
-private val GLASS_CARD = Color(0x20FFFFFF)       // 12% белого
+// iOS 18 палитра — тёмный фон, стеклянная карточка
+private val BG_DARK = Color(0xFF1C1C1E)
+private val GLASS_CARD = Color(0x20FFFFFF)
 private val TEXT_PRIMARY = Color(0xFFFFFFFF)
 private val TEXT_SECONDARY = Color(0x99FFFFFF)
 private val TEXT_DIM = Color(0x66FFFFFF)
-private val TEXT_ACCENT = Color(0xFF0A84FF)      // iOS синий акцент
+private val TEXT_ACCENT = Color(0xFF0A84FF)
 
 class ScheduleWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
@@ -60,7 +62,7 @@ class ScheduleWidget : GlanceAppWidget() {
             Box(
                 modifier = GlanceModifier
                     .fillMaxSize()
-                    .background(ColorProvider(BG_TRANSPARENT))
+                    .background(ColorProvider(BG_DARK))
                     .padding(14.dp)
             ) {
                 Column(
@@ -69,26 +71,14 @@ class ScheduleWidget : GlanceAppWidget() {
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     // Эмодзи + мигающая точка
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = data.optString("emoji", "📚"),
-                            style = TextStyle(fontSize = 24.sp)
-                        )
-                        Spacer(modifier = GlanceModifier.width(6.dp))
-                        Text(
-                            text = if (data.optInt("tick", 0) % 2 == 0) "●" else "○",
-                            style = TextStyle(
-                                fontSize = 8.sp,
-                                color = ColorProvider(TEXT_ACCENT)
-                            )
-                        )
-                    }
+                    Text(
+                        text = data.optString("emoji", "📚"),
+                        style = TextStyle(fontSize = 26.sp)
+                    )
 
                     Spacer(modifier = GlanceModifier.height(10.dp))
 
-                    // Статус
+                    // Статус (мелким)
                     Text(
                         text = data.optString("title", "НЕТ ДАННЫХ"),
                         style = TextStyle(
@@ -100,11 +90,11 @@ class ScheduleWidget : GlanceAppWidget() {
 
                     Spacer(modifier = GlanceModifier.height(4.dp))
 
-                    // Время пары
+                    // Время пары (крупно)
                     Text(
                         text = data.optString("time", "--:--"),
                         style = TextStyle(
-                            fontSize = 28.sp,
+                            fontSize = 30.sp,
                             fontWeight = FontWeight.Bold,
                             color = ColorProvider(TEXT_PRIMARY)
                         )
@@ -132,7 +122,7 @@ class ScheduleWidget : GlanceAppWidget() {
 
                     Spacer(modifier = GlanceModifier.height(10.dp))
 
-                    // Тикающий таймер (минуты:секунды)
+                    // Тикающий таймер MM:SS
                     Text(
                         text = data.optString("countdown", ""),
                         style = TextStyle(
@@ -162,7 +152,7 @@ class ScheduleWidget : GlanceAppWidget() {
         val cachedJson = prefs.getString("schedule_data", null)
 
         if (cachedJson == null) {
-            return JSONObject("""{"title":"ЗАГРУЗКА","time":"--:--","subject":"Подождите...","countdown":"⏳","emoji":"⌛","pair_num":"","tick":0}""")
+            return JSONObject("""{"title":"ЗАГРУЗКА","time":"--:--","subject":"Подождите...","countdown":"⏳","emoji":"⌛","pair_num":""}""")
         }
 
         return try {
@@ -170,7 +160,7 @@ class ScheduleWidget : GlanceAppWidget() {
             val pairs = root.getJSONArray("pairs")
 
             if (pairs.length() == 0) {
-                return JSONObject("""{"title":"ВЫХОДНОЙ","time":"—","subject":"Пар нет","countdown":"☕","emoji":"🌴","pair_num":"","tick":0}""")
+                return JSONObject("""{"title":"ВЫХОДНОЙ","time":"—","subject":"Пар нет","countdown":"☕","emoji":"🌴","pair_num":""}""")
             }
 
             val now = Calendar.getInstance()
@@ -205,7 +195,6 @@ class ScheduleWidget : GlanceAppWidget() {
             }
 
             val result = JSONObject()
-            val tick = currentMins % 2  // для мигающей точки
 
             if (state == "CURRENT" && currentPair != null) {
                 val endMins = timeToMinutes(currentPair.getString("end"))
@@ -213,28 +202,26 @@ class ScheduleWidget : GlanceAppWidget() {
                 val remMin = remainingSecs / 60
                 val remSec = remainingSecs % 60
                 val countdown = String.format("%02d:%02d", remMin, remSec)
-                
+
                 result.put("title", "ИДЁТ УРОК")
                 result.put("time", currentPair.getString("start") + " – " + currentPair.getString("end"))
                 result.put("subject", currentPair.getString("subject"))
                 result.put("countdown", countdown)
                 result.put("emoji", "📖")
                 result.put("pair_num", "пара " + (currentIndex + 1) + " из " + pairs.length())
-                result.put("tick", tick)
             } else if (state == "NEXT" && nextPair != null) {
                 val startMins = timeToMinutes(nextPair.getString("start"))
                 val untilSecs = startMins * 60 - totalSecs
                 val untilMin = untilSecs / 60
                 val untilSec = untilSecs % 60
                 val countdown = String.format("%02d:%02d", untilMin, untilSec)
-                
+
                 result.put("title", "СЛЕДУЮЩИЙ УРОК")
                 result.put("time", nextPair.getString("start") + " – " + nextPair.getString("end"))
                 result.put("subject", nextPair.getString("subject"))
                 result.put("countdown", countdown)
                 result.put("emoji", "⏰")
                 result.put("pair_num", "пара " + (currentIndex + 1) + " из " + pairs.length())
-                result.put("tick", tick)
             } else {
                 result.put("title", "ДЕНЬ ОКОНЧЕН")
                 result.put("time", "—")
@@ -242,12 +229,11 @@ class ScheduleWidget : GlanceAppWidget() {
                 result.put("countdown", "🌙")
                 result.put("emoji", "✨")
                 result.put("pair_num", "")
-                result.put("tick", 0)
             }
 
             result
         } catch (e: Exception) {
-            JSONObject("""{"title":"ОШИБКА","time":"--:--","subject":"Данные биты","countdown":"⚠️","emoji":"❌","pair_num":"","tick":0}""")
+            JSONObject("""{"title":"ОШИБКА","time":"--:--","subject":"Данные биты","countdown":"⚠️","emoji":"❌","pair_num":""}""")
         }
     }
 
@@ -310,7 +296,6 @@ fun scheduleNextTick(context: Context) {
         context, 0, intent,
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
-    // Обновление каждую секунду для тикающего эффекта
     val nextSecond = System.currentTimeMillis() + 1000
     alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextSecond, pendingIntent)
 }
