@@ -24,13 +24,6 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
-import androidx.work.Constraints
-import androidx.work.CoroutineWorker
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkManager
-import androidx.work.WorkerParameters
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -40,11 +33,14 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Calendar
-import java.util.concurrent.TimeUnit
 
-private const val JSON_URL = "https://cdn.jsdelivr.net/gh/trionirooo/schedule1@main/schedule.json"
+// Несколько URL для fallback
+val JSON_URLS = listOf(
+    "https://cdn.jsdelivr.net/gh/trionirooo/schedule1@main/schedule.json",
+    "https://raw.githubusercontent.com/trionirooo/schedule1/main/schedule.json",
+    "https://github.com/trionirooo/schedule1/raw/main/schedule.json"
+)
 
-// Цвета через Long AARRGGBB — надёжный способ в Glance
 private val GOLD = ColorProvider(Color(0xFFC08538))
 private val WHITE = ColorProvider(Color(0xFFFFFFFF))
 private val LIGHT_WHITE = ColorProvider(Color(0xE6FFFFFF))
@@ -105,7 +101,7 @@ class ScheduleWidget : GlanceAppWidget() {
         val cachedJson = prefs.getString("schedule_data", null)
 
         if (cachedJson == null) {
-            return JSONObject("""{"title":"НЕТ ДАННЫХ","time":"--:--","subject":"Проверьте интернет","hint":"Подождите 2 мин"}""")
+            return JSONObject("""{"title":"ЗАГРУЗКА...","time":"--:--","subject":"Получаю данные","hint":"Подождите 30 сек"}""")
         }
 
         return try {
@@ -165,7 +161,7 @@ class ScheduleWidget : GlanceAppWidget() {
 
             result
         } catch (e: Exception) {
-            JSONObject("""{"title":"ОШИБКА","time":"--:--","subject":"Данные повреждены","hint":"Запусти парсер"}""")
+            JSONObject("""{"title":"ОШИБКА","time":"--:--","subject":"Данные повреждены","hint":"Проверьте JSON"}""")
         }
     }
 
@@ -180,7 +176,11 @@ class ScheduleWidgetReceiver : GlanceAppWidgetReceiver() {
 
     override fun onEnabled(context: Context) {
         super.onEnabled(context)
-        startPeriodicNetworkWork(context)
+        // Мгновенная загрузка при первом добавлении
+        CoroutineScope(Dispatchers.Main + SupervisorJob()).launch {
+            downloadAndSave(context)
+            ScheduleWidget().updateAll(context)
+        }
         scheduleNextTick(context)
     }
 }
@@ -189,9 +189,30 @@ class TickReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == "com.example.schedulewidget.ACTION_TICK") {
             CoroutineScope(Dispatchers.Main + SupervisorJob()).launch {
+                downloadAndSave(context)
                 ScheduleWidget().updateAll(context)
             }
             scheduleNextTick(context)
+        }
+    }
+}
+
+suspend fun downloadAndSave(context: Context) {
+    withContext(Dispatchers.IO) {
+        for (url in JSON_URLS) {
+            try {
+                val connection = URL(url).openConnection() as HttpURLConnection
+                connection.connectTimeout = 5000
+                connection.readTimeout = 5000
+                if (connection.responseCode == HttpURLConnection.HTTP_OK) {
+                    val response = connection.inputStream.bufferedReader().use { it.readText() }
+                    context.getSharedPreferences("schedule_prefs", Context.MODE_PRIVATE)
+                        .edit().putString("schedule_data", response).apply()
+                    return@withContext
+                }
+            } catch (e: Exception) {
+                continue
+            }
         }
     }
 }
@@ -207,40 +228,4 @@ fun scheduleNextTick(context: Context) {
     )
     val nextMinute = (System.currentTimeMillis() / 60000 + 1) * 60000
     alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextMinute, pendingIntent)
-}
-
-class ScheduleNetworkWorker(appContext: Context, workerParams: WorkerParameters) :
-    CoroutineWorker(appContext, workerParams) {
-
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        try {
-            val connection = URL(JSON_URL).openConnection() as HttpURLConnection
-            connection.connectTimeout = 5000
-            connection.readTimeout = 5000
-            if (connection.responseCode == HttpURLConnection.HTTP_OK) {
-                val response = connection.inputStream.bufferedReader().use { it.readText() }
-                applicationContext
-                    .getSharedPreferences("schedule_prefs", Context.MODE_PRIVATE)
-                    .edit().putString("schedule_data", response).apply()
-                ScheduleWidget().updateAll(applicationContext)
-                return@withContext Result.success()
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-        Result.retry()
-    }
-}
-
-fun startPeriodicNetworkWork(context: Context) {
-    val workRequest = PeriodicWorkRequestBuilder<ScheduleNetworkWorker>(2, TimeUnit.HOURS)
-        .setConstraints(
-            Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
-        )
-        .build()
-    WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-        "ScheduleNetworkUpdate",
-        ExistingPeriodicWorkPolicy.UPDATE,
-        workRequest
-    )
 }
