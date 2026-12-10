@@ -2,32 +2,32 @@
   "pairs": [
     {
       "num": 1,
-      "start": "09:00",
+      "start": "08:30",
       "end": "10:00",
-      "subject": "Разговоры о важном",
-      "room": null
+      "subject": "Математика (113)",
+      "room": "113"
     },
     {
       "num": 2,
       "start": "10:10",
       "end": "11:40",
-      "subject": "История (318)",
-      "room": "318"
+      "subject": "Биология (413)",
+      "room": "413"
     },
     {
       "num": 3,
       "start": "12:30",
       "end": "14:00",
-      "subject": "Математика (113)",
-      "room": "113"
+      "subject": "Англ.яз. (316)",
+      "room": "316"
     },
     {
       "num": 4,
       "start": "14:10",
       "end": "15:40",
-      "subject": "Информатика л/з (27)",
-      "room": "27"
+      "subject": "Окно",
+      "room": null
     }
   ],
-  "last_updated": "21:14"
+  "last_updated": "08:35"
 }
