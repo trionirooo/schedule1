@@ -4,8 +4,8 @@
       "num": 1,
       "start": "08:30",
       "end": "10:00",
-      "subject": "Математика (113)",
-      "room": "113"
+      "subject": "Окно",
+      "room": null
     },
     {
       "num": 2,
@@ -15,19 +15,12 @@
       "room": "413"
     },
     {
-      "num": 3,
-      "start": "12:30",
-      "end": "14:00",
-      "subject": "Англ.яз. (316)",
-      "room": "316"
-    },
-    {
       "num": 4,
       "start": "14:10",
       "end": "15:40",
-      "subject": "Окно",
-      "room": null
+      "subject": "Биология (413)",
+      "room": "413"
     }
   ],
-  "last_updated": "08:35"
+  "last_updated": "21:21"
 }
