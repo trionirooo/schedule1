@@ -3,35 +3,66 @@ name: Parse Schedule
 on:
   schedule:
     - cron: '0 4,17 * * *'  # 07:00 и 20:00 МСК
+    - cron: '23 4-19 * * *' # дополнительные проверки 07:23–22:23 МСК
   workflow_dispatch:
+
+concurrency:
+  group: schedule-pages
+  cancel-in-progress: false
 
 jobs:
   parse:
+    if: github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      publish: ${{ steps.check.outputs.publish }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
         with:
-          python-version: '3.10'
-
-      - name: Install Tesseract
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install OCR dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y tesseract-ocr tesseract-ocr-rus
-
-      - name: Install Python dependencies
+          python -m pip install pytesseract pillow requests
+      - run: python -m unittest -v test_schedule
+      - run: python parse_schedule.py
+      - id: check
+        name: Stage only a verified schedule
         run: |
-          python -m pip install --upgrade pip
-          pip install pytesseract pillow requests
-
-      - name: Run parser
-        run: python parse_schedule.py
-
-      - name: Commit schedule.json
-        uses: stefanzweifel/git-auto-commit-action@v5
+          git add -- schedule.json
+          if ! git diff --cached --quiet -- schedule.json; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m 'chore: update schedule.json' -- schedule.json
+            git push
+          elif [[ "$GITHUB_EVENT_NAME" != workflow_dispatch && '${{ github.event.schedule }}' != '0 4,17 * * *' ]]; then
+            exit 0
+          fi
+          mkdir -p "$RUNNER_TEMP/site"
+          cp schedule.json "$RUNNER_TEMP/site/"
+          echo 'publish=true' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.check.outputs.publish == 'true'
         with:
-          commit_message: "chore: update schedule.json"
-          file_pattern: schedule.json
+          path: ${{ runner.temp }}/site
+
+  deploy:
+    needs: parse
+    if: needs.parse.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}schedule.json
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@v4

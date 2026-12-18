@@ -22,9 +22,11 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Accept SDK licenses
-        run: |
-          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses 2>/dev/null || true
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+
+      - run: node ios/test.mjs
 
       - name: Build Debug APK (with retry)
         run: |

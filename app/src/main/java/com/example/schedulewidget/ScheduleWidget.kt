@@ -1,340 +1,81 @@
 package com.example.schedulewidget
 
-import android.app.AlarmManager
 import android.app.PendingIntent
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import android.os.SystemClock
+import android.view.View
+import android.widget.RemoteViews
+import androidx.datastore.preferences.core.Preferences
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.appwidget.AndroidRemoteViews
 import androidx.glance.appwidget.GlanceAppWidget
-import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.provideContent
-import androidx.glance.appwidget.updateAll
-import androidx.glance.background
-import androidx.glance.layout.Alignment
-import androidx.glance.layout.Box
-import androidx.glance.layout.Column
-import androidx.glance.layout.Spacer
+import androidx.glance.currentState
 import androidx.glance.layout.fillMaxSize
-import androidx.glance.layout.fillMaxWidth
-import androidx.glance.layout.height
-import androidx.glance.layout.padding
-import androidx.glance.text.FontWeight
-import androidx.glance.text.Text
-import androidx.glance.text.TextStyle
-import androidx.glance.unit.ColorProvider
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
-import java.util.Calendar
-
-val JSON_URLS = listOf(
-    "https://trionirooo.github.io/schedule1/schedule.json",
-    "https://raw.githack.com/trionirooo/schedule1/main/schedule.json",
-    "https://cdn.jsdelivr.net/gh/trionirooo/schedule1@main/schedule.json"
-)
-
-private val GLASS = Color(0x33FFFFFF)
-private val GLASS_DARK = Color(0x66000000)
-private val TEXT_PRIMARY = Color(0xFFFFFFFF)
-private val TEXT_DIM = Color(0xB3FFFFFF)
-private val TEXT_ACCENT = Color(0xFF0A84FF)
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 
 class ScheduleWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val data = getRealTimeData(context)
-
         provideContent {
-            Column(
-                modifier = GlanceModifier
-                    .fillMaxSize()
-                    .padding(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Box(
-                    modifier = GlanceModifier
-                        .background(ColorProvider(GLASS))
-                        .padding(10.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = data.optString("emoji", "📚"),
-                        style = TextStyle(fontSize = 24.sp)
-                    )
-                }
-
-                Spacer(modifier = GlanceModifier.height(8.dp))
-
-                Box(
-                    modifier = GlanceModifier
-                        .fillMaxWidth()
-                        .background(ColorProvider(GLASS_DARK))
-                        .padding(10.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = data.optString("title", "").uppercase(),
-                            style = TextStyle(
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = ColorProvider(TEXT_DIM)
-                            )
-                        )
-                        Text(
-                            text = data.optString("time", "--:--"),
-                            style = TextStyle(
-                                fontSize = 22.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = ColorProvider(TEXT_PRIMARY)
-                            )
-                        )
-                    }
-                }
-
-                Spacer(modifier = GlanceModifier.height(8.dp))
-
-                Box(
-                    modifier = GlanceModifier
-                        .fillMaxWidth()
-                        .background(ColorProvider(GLASS))
-                        .padding(10.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = data.optString("subject", "Загрузка..."),
-                        style = TextStyle(
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = ColorProvider(TEXT_PRIMARY)
-                        )
-                    )
-                }
-
-                Spacer(modifier = GlanceModifier.height(8.dp))
-
-                Text(
-                    text = data.optString("countdown", ""),
-                    style = TextStyle(
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = ColorProvider(TEXT_ACCENT)
-                    )
-                )
-
-                Spacer(modifier = GlanceModifier.height(2.dp))
-
-                Text(
-                    text = data.optString("pair_num", ""),
-                    style = TextStyle(
-                        fontSize = 9.sp,
-                        color = ColorProvider(TEXT_DIM)
-                    )
-                )
-
-                Text(
-                    text = data.optString("debug", ""),
-                    style = TextStyle(
-                        fontSize = 8.sp,
-                        color = ColorProvider(TEXT_DIM)
-                    )
-                )
-            }
-        }
-    }
-
-    private fun getRealTimeData(context: Context): JSONObject {
-        val prefs = context.getSharedPreferences("schedule_prefs", Context.MODE_PRIVATE)
-        val cachedJson = prefs.getString("schedule_data", null)
-        val lastError = prefs.getString("last_error", "") ?: ""
-
-        if (cachedJson == null) {
-            val r = JSONObject()
-            r.put("title", "ЗАГРУЗКА")
-            r.put("time", "--:--")
-            r.put("subject", "Жди...")
-            r.put("countdown", "⏳")
-            r.put("emoji", "⌛")
-            r.put("pair_num", "")
-            r.put("debug", lastError)
-            return r
-        }
-
-        return try {
-            val root = JSONObject(cachedJson)
-            val pairs = root.getJSONArray("pairs")
-
-            if (pairs.length() == 0) {
-                val r = JSONObject()
-                r.put("title", "ВЫХОДНОЙ")
-                r.put("time", "—")
-                r.put("subject", "Пар нет")
-                r.put("countdown", "☕")
-                r.put("emoji", "🌴")
-                r.put("pair_num", "")
-                r.put("debug", "")
-                return r
-            }
-
-            val now = Calendar.getInstance()
-            val currentMins: Int = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
-            val currentSecs: Int = now.get(Calendar.SECOND)
-            val totalSecs: Int = currentMins * 60 + currentSecs
-
-            var currentPair: JSONObject? = null
-            var nextPair: JSONObject? = null
-            var state = "DONE"
-            var currentIndex: Int = -1
-            val pairCount: Int = pairs.length()
-
-            var i: Int = 0
-            while (i < pairCount) {
-                val pair = pairs.getJSONObject(i)
-                val startMins: Int = timeToMinutes(pair.getString("start"))
-                val endMins: Int = timeToMinutes(pair.getString("end"))
-
-                if (totalSecs >= startMins * 60 && totalSecs < endMins * 60) {
-                    currentPair = pair
-                    currentIndex = i
-                    state = "CURRENT"
-                    if (i + 1 < pairCount) {
-                        nextPair = pairs.getJSONObject(i + 1)
-                    }
-                    break
-                } else if (totalSecs < startMins * 60) {
-                    nextPair = pair
-                    state = "NEXT"
-                    currentIndex = i
-                    break
-                }
-                i++
-            }
-
-            val result = JSONObject()
-
-            if (state == "CURRENT" && currentPair != null) {
-                val endMins: Int = timeToMinutes(currentPair.getString("end"))
-                val remainingSecs: Int = endMins * 60 - totalSecs
-                result.put("title", "идёт")
-                result.put("time", currentPair.getString("start") + " – " + currentPair.getString("end"))
-                result.put("subject", currentPair.getString("subject"))
-                result.put("countdown", String.format("%02d:%02d", remainingSecs / 60, remainingSecs % 60))
-                result.put("emoji", "📖")
-                result.put("pair_num", "пара " + (currentIndex + 1).toString() + " из " + pairCount.toString())
-            } else if (state == "NEXT" && nextPair != null) {
-                val startMins: Int = timeToMinutes(nextPair.getString("start"))
-                val untilSecs: Int = startMins * 60 - totalSecs
-                result.put("title", "следующий")
-                result.put("time", nextPair.getString("start") + " – " + nextPair.getString("end"))
-                result.put("subject", nextPair.getString("subject"))
-                result.put("countdown", String.format("%02d:%02d", untilSecs / 60, untilSecs % 60))
-                result.put("emoji", "⏰")
-                result.put("pair_num", "пара " + (currentIndex + 1).toString() + " из " + pairCount.toString())
-            } else {
-                result.put("title", "готово")
-                result.put("time", "—")
-                result.put("subject", "Свободен")
-                result.put("countdown", "🌙")
-                result.put("emoji", "✨")
-                result.put("pair_num", "")
-            }
-            result.put("debug", "")
-            result
-        } catch (e: Exception) {
-            val r = JSONObject()
-            r.put("title", "ОШИБКА")
-            r.put("time", "--:--")
-            r.put("subject", "JSON бит")
-            r.put("countdown", "")
-            r.put("emoji", "⚠️")
-            r.put("pair_num", "")
-            r.put("debug", e.message ?: "")
-            r
-        }
-    }
-
-    private fun timeToMinutes(timeStr: String): Int {
-        val parts = timeStr.split(":")
-        return parts[0].toInt() * 60 + parts[1].toInt()
-    }
-}
-
-class ScheduleWidgetReceiver : GlanceAppWidgetReceiver() {
-    override val glanceAppWidget: GlanceAppWidget = ScheduleWidget()
-
-    override fun onEnabled(context: Context) {
-        super.onEnabled(context)
-        forceDownload(context)
-        scheduleNextTick(context)
-    }
-}
-
-class TickReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == "com.example.schedulewidget.ACTION_TICK") {
-            forceDownload(context)
-            scheduleNextTick(context)
+            // Observe revisions even when Glance reuses an active composition.
+            currentState<Preferences>()
+            AndroidRemoteViews(render(context), modifier = GlanceModifier.fillMaxSize())
         }
     }
 }
 
-fun forceDownload(context: Context) {
-    CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
-        val prefs = context.getSharedPreferences("schedule_prefs", Context.MODE_PRIVATE)
-        var error = ""
-        for (url in JSON_URLS) {
-            try {
-                val connection = URL(url).openConnection() as HttpURLConnection
-                connection.connectTimeout = 8000
-                connection.readTimeout = 8000
-                connection.setRequestProperty("User-Agent", "Mozilla/5.0")
-                val code = connection.responseCode
-                if (code == HttpURLConnection.HTTP_OK) {
-                    val response = connection.inputStream.bufferedReader().use { it.readText() }
-                    prefs.edit()
-                        .putString("schedule_data", response)
-                        .putString("last_error", "OK")
-                        .apply()
-                    ScheduleWidget().updateAll(context)
-                    return@launch
-                } else {
-                    error += code.toString() + " "
-                }
-            } catch (e: Exception) {
-                error += e.javaClass.simpleName + " "
-            }
-        }
-        prefs.edit().putString("last_error", error.take(40)).apply()
-        ScheduleWidget().updateAll(context)
+private fun render(context: Context): RemoteViews {
+    val data = context.cached()
+    val now = ZonedDateTime.now(moscow)
+    val today = now.toLocalDate()
+    val future = data != null && data.date > today
+    val remaining = when {
+        data == null || data.date < today -> emptyList()
+        future -> data.lessons
+        else -> data.lessons.filter { it.end > now.toLocalTime() }
     }
-}
-
-fun scheduleNextTick(context: Context) {
-    val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-    val intent = Intent(context, TickReceiver::class.java).apply {
-        action = "com.example.schedulewidget.ACTION_TICK"
+    val first = remaining.firstOrNull()
+    val active = first != null && first.start <= now.toLocalTime() && !future
+    val status = when {
+        data == null || data.date < today -> "11-11"
+        future -> data.date.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
+        first == null -> "СЕГОДНЯ"
+        active -> "СЕЙЧАС"
+        else -> "СЛЕДУЮЩАЯ"
     }
-    val pendingIntent = PendingIntent.getBroadcast(
-        context, 0, intent,
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-    )
-    val nextSecond = System.currentTimeMillis() + 1000
-    try {
-        if (android.os.Build.VERSION.SDK_INT >= 31 && !alarmManager.canScheduleExactAlarms()) {
-            alarmManager.set(AlarmManager.RTC_WAKEUP, nextSecond, pendingIntent)
-        } else {
-            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextSecond, pendingIntent)
-        }
-    } catch (e: Exception) {
-        alarmManager.set(AlarmManager.RTC_WAKEUP, nextSecond, pendingIntent)
+    val title = when {
+        data == null || data.date < today -> "Нет данных"
+        first != null -> "${first.start}–${first.end}"
+        data.lessons.isEmpty() -> "Нет пар"
+        else -> "Пары окончены"
     }
+    val views = RemoteViews(context.packageName, R.layout.schedule)
+    views.setTextViewText(R.id.status, status)
+    views.setTextViewText(R.id.interval, title)
+    val subject = first?.let { it.name + if (it.room.isBlank()) "" else " · ${it.room}" }
+    views.setTextViewText(R.id.subject, subject ?: "Нажмите для обновления")
+    val timed = first != null && !future
+    views.setViewVisibility(R.id.timer, if (timed) View.VISIBLE else View.GONE)
+    if (first != null && !future) {
+        val target = today.atTime(if (active) first.end else first.start).atZone(moscow)
+        val base = SystemClock.elapsedRealtime() + target.toInstant().toEpochMilli() - System.currentTimeMillis()
+        views.setChronometerCountDown(R.id.timer, true)
+        views.setChronometer(R.id.timer, base, if (active) "Ещё %s" else "Через %s", true)
+    } else {
+        views.setChronometer(R.id.timer, 0L, null, false)
+    }
+    views.setTextViewText(R.id.header, if (remaining.size > 1) "ДАЛЕЕ · 11-11" else "11-11 · МСК")
+    views.removeAllViews(R.id.rows)
+    remaining.drop(1).forEach { pair ->
+        val row = RemoteViews(context.packageName, R.layout.lesson)
+        row.setTextViewText(R.id.name, "${pair.start} ${pair.name}")
+        row.setTextViewText(R.id.room, pair.room)
+        views.addView(R.id.rows, row)
+    }
+    val tap = Intent(context, TickReceiver::class.java).setAction(REFRESH)
+    views.setOnClickPendingIntent(R.id.card, PendingIntent.getBroadcast(context, 1, tap, PendingIntent.FLAG_IMMUTABLE))
+    return views
 }

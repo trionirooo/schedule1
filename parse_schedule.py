@@ -1,265 +1,189 @@
 import json
 import re
-import requests
+from datetime import date, datetime, timedelta, timezone
+from io import BytesIO
 from pathlib import Path
-from PIL import Image
+from time import time_ns
+
 import pytesseract
-from datetime import datetime, timezone, timedelta
+import requests
+from PIL import Image
 
-URLS = [
-    "https://psksht.ru/rasp/rasp.jpg?no_cache=971388",
-    "https://images.weserv.nl/?url=psksht.ru/rasp/rasp.jpg",
-    "https://wsrv.nl/?url=psksht.ru/rasp/rasp.jpg",
-]
-
-MY_GROUP = "11-11"
-
+MY_GROUP = '11-11'
+MSK = timezone(timedelta(hours=3))
 BELLS = {
-    "1": ("08:30", "10:00"),
-    "2": ("10:10", "11:40"),
-    "3": ("12:30", "14:00"),
-    "4": ("14:10", "15:40"),
-    "5": ("15:50", "17:20"),
-    "6": ("17:30", "19:00"),
+    1: ('08:30', '10:00'),
+    2: ('10:10', '11:40'),
+    3: ('12:30', '14:00'),
+    4: ('14:10', '15:40'),
+    5: ('15:50', '17:20'),
+    6: ('17:30', '19:00'),
 }
-
-
-def try_download(url):
-    headers = {
-        "User-Agent": "Mozilla/5.0",
-        "Accept": "image/*",
-        "Referer": "https://psksht.ru/rasp/",
-    }
-    try:
-        r = requests.get(url, headers=headers, timeout=30)
-        r.raise_for_status()
-        if len(r.content) < 10000:
-            return None
-        Path("schedule_downloaded.jpg").write_bytes(r.content)
-        return "schedule_downloaded.jpg"
-    except Exception as e:
-        print("Download error: " + str(e))
-        return None
+MONTHS = 'января февраля марта апреля мая июня июля августа сентября октября ноября декабря'.split()
+WEEK = 'понедельник вторник среда четверг пятница суббота воскресенье'.split()
+GROUP = re.compile(r'[гт][рp]\.?\s*(\d{2})\s*-\s*(\d{2})', re.I)
 
 
 def fetch_image():
-    for name in ["rasp.jpg", "schedule.png", "schedule_downloaded.jpg"]:
-        if Path(name).exists():
-            return name
-    for url in URLS:
-        path = try_download(url)
-        if path:
-            return path
-    raise SystemExit("Image not found")
-
-
-def get_all_words(img):
-    data = pytesseract.image_to_data(
-        img, lang="rus+eng", config="--psm 6",
-        output_type=pytesseract.Output.DICT
-    )
-    words = []
-    for i in range(len(data["text"])):
-        t = data["text"][i].strip()
-        if not t:
-            continue
-        words.append({
-            "x": data["left"][i],
-            "y": data["top"][i],
-            "w": data["width"][i],
-            "h": data["height"][i],
-            "t": t
-        })
-    return words
-
-
-def find_group_block(words):
-    headers = []
-    for w in words:
-        m = re.search(r"(\d+)\s*-\s*(\d+)", w["t"])
-        if m and re.search(r"[ГТр]", w["t"]):
-            name = m.group(1) + "-" + m.group(2)
-            headers.append({
-                "x": w["x"],
-                "y": w["y"],
-                "name": name
+    source = f'psksht.ru/rasp/rasp.jpg?no_cache={time_ns()}'
+    for prefix in ('https://', 'https://images.weserv.nl/?url=', 'https://wsrv.nl/?url='):
+        try:
+            response = requests.get(prefix + source, timeout=30, headers={
+                'User-Agent': 'Mozilla/5.0', 'Referer': 'https://psksht.ru/rasp/',
             })
-    for i in range(len(words) - 1):
-        if re.search(r"[ГТ]р\.?", words[i]["t"]):
-            m = re.match(r"^(\d+)\s*-\s*(\d+)$", words[i + 1]["t"])
-            if m:
-                name = m.group(1) + "-" + m.group(2)
-                found = False
-                for h in headers:
-                    if h["name"] == name:
-                        if abs(h["y"] - words[i]["y"]) < 40:
-                            found = True
-                            break
-                if not found:
-                    headers.append({
-                        "x": words[i]["x"],
-                        "y": words[i]["y"],
-                        "name": name
-                    })
+            response.raise_for_status()
+            with Image.open(BytesIO(response.content)) as image:
+                return image.convert('L')
+        except (requests.RequestException, OSError) as exc:
+            print('Download error:', exc)
+    raise RuntimeError('No schedule image')
 
-    target = None
-    for h in headers:
-        if h["name"] == MY_GROUP:
-            target = h
-            break
-    if target is None:
-        print("Group not found")
-        return None
 
-    gx = target["x"]
-    gy_start = target["y"]
+def normalize(text):
+    return re.sub('[‐‑–—−]', '-', text).replace('|', ' ').strip()
 
-    down = []
-    for h in headers:
-        if abs(h["x"] - gx) < 60:
-            if h["y"] > gy_start + 20:
-                down.append(h["y"])
-    gy_end = min(down) if down else gy_start + 2000
 
-    right_candidates = []
-    for h in headers:
-        if h["x"] > gx + 50:
-            right_candidates.append(h["x"])
-    if right_candidates:
-        col_width = (min(right_candidates) - gx) // 2
+def parse_date(header):
+    text = ' '.join(normalize(header).lower().split())
+    numeric = re.search(r'\b(\d{1,2})[./](\d{1,2})[./](20\d\d)\b', text)
+    if numeric:
+        day, month, year = map(int, numeric.groups())
     else:
-        col_width = 400
-
-    print("Block: gx=" + str(gx))
-    print("gy=[" + str(gy_start) + ".." + str(gy_end) + "]")
-    print("col_width=" + str(col_width))
-    return {
-        "gx": gx,
-        "gy_start": gy_start,
-        "gy_end": gy_end,
-        "col_width": col_width
-    }
-
-
-def group_words_by_line(words_in_block):
-    if not words_in_block:
-        return []
-    words_in_block.sort(key=lambda w: (w["y"], w["x"]))
-    lines = []
-    current_line = [words_in_block[0]]
-    current_y = words_in_block[0]["y"]
-    for w in words_in_block[1:]:
-        if abs(w["y"] - current_y) <= 30:
-            current_line.append(w)
-        else:
-            current_line.sort(key=lambda x: x["x"])
-            lines.append(current_line)
-            current_line = [w]
-            current_y = w["y"]
-    if current_line:
-        current_line.sort(key=lambda x: x["x"])
-        lines.append(current_line)
-    return lines
+        dm = re.search(r'\b(\d{1,2})\s*(' + '|'.join(MONTHS) + r')\b', text)
+        years = re.search(r'\b(20\d\d)(?:\s*[-/]\s*(20\d\d))?', text)
+        if not dm or not years:
+            raise ValueError('Missing schedule date: ' + text)
+        day = int(dm[1])
+        month = MONTHS.index(dm[2]) + 1
+        year = int(years[1])
+        if years[2]:
+            if int(years[2]) != year + 1:
+                raise ValueError('Invalid academic year')
+            if month < 9:
+                year += 1
+    result = date(year, month, day)
+    for i, name in enumerate(WEEK):
+        if name in text and result.weekday() != i:
+            raise ValueError('Weekday does not match date')
+    return result
 
 
-def line_to_text(line_words):
-    return " ".join(w["t"] for w in line_words)
+def first_two_rules(strip, coverage):
+    # Count dark pixels per scanline. Merge adjacent pixels of thick rules.
+    edges = []
+    for y in range(strip.height):
+        row = strip.crop((0, y, strip.width, y + 1))
+        if sum(row.histogram()[:216]) >= strip.width * coverage:
+            if not edges or y > edges[-1] + 2:
+                if edges:
+                    return edges[-1], y
+            edges.append(y)
+    raise ValueError('Missing table borders')
 
 
-def extract_room_and_base(subj_raw):
-    m = re.match(r"^(.+?)\s+(\d{2,4})\s*$", subj_raw)
-    if m:
-        return m.group(1).strip(), m.group(2)
-    return subj_raw, None
+def crop_table(image):
+    # Locate the printed cell BEFORE OCR, so even glued words cannot cross columns.
+    w, h = image.size
+    top, bottom = first_two_rules(image.crop((0, 0, w, h // 3)), 0.65)
+    strip = image.crop((0, top + 2, w, bottom - 2))
+    left, right = first_two_rules(strip.transpose(Image.Transpose.TRANSPOSE), 0.8)
+    if not (0 < top < h * .15 and bottom - top < h * .13
+            and left < w * .15 and .16 * w < right - left < .31 * w):
+        raise ValueError('Unexpected table layout')
+    return image.crop((0, 0, w, top - 3)), image.crop((left + 3, top + 3, right - 3, bottom - 3))
+
+
+def extract_room_and_base(raw):
+    text = GROUP.split(raw, maxsplit=1)[0]
+    text = re.split(r'[1-6][.)]\s*[А-ЯЁ]', text, maxsplit=1)[0].strip()
+    text = re.sub(r'(?<=\d)\s*[А-ЯЁ][а-яё]{2,}.*$', '', text)
+    match = re.search(r'(?:каб\.?\s*)?\(?(?<!\d)(\d{2,4})\)?[.,\s]*$', text, re.I)
+    if not match:
+        return text.strip(), None
+    base = text[:match.start()].strip()
+    return base, match[1]
 
 
 def apply_rules(base, room):
-    if base is None:
-        return "Окно", None, None
-    s = base.lower()
-    if not base or base in ["-", "—", "/-", "/--"]:
-        return "Окно", None, None
-    if "разговор" in s and "важн" in s:
-        return "Разговоры о важном", room, ("09:00", "10:00")
-    if "англ" in s or "немец" in s:
-        return "Англ.яз.", room, None
-    if "информатик" in s:
-        if "/" in base or chr(92) in base:
-            return "Информатика л/з", room, None
-        return "Информатика 27", room, None
-    return base, room, None
+    s = (base or '').lower()
+    if not s or re.fullmatch(r'[-/\\\s.]+', s):
+        return 'Окно', None, None
+    if 'разговор' in s and 'важн' in s:
+        return 'Разговоры о важном', room, ('09:00', '10:00')
+    if 'англ' in s or 'немец' in s:
+        return 'Англ.яз.', room, None
+    if 'информатик' in s:
+        if '/' in base or '\\' in base:
+            return 'Информатика л/з', room, None
+        return 'Информатика 27', room, None
+    return re.sub(r'([а-яё])([А-ЯЁ][а-яё])', r'\1 \2', base), room, None
 
 
-def parse_schedule(words, block):
-    gx = block["gx"]
-    gy_start = block["gy_start"]
-    gy_end = block["gy_end"]
-    col_width = block["col_width"]
-    words_in_block = []
-    for w in words:
-        if w["y"] < gy_start or w["y"] >= gy_end:
-            continue
-        if w["x"] < gx - 50 or w["x"] >= gx + col_width:
-            continue
-        words_in_block.append(w)
-    print("Words in block: " + str(len(words_in_block)))
-    lines = group_words_by_line(words_in_block)
-    print("Lines: " + str(len(lines)))
-    for i, line in enumerate(lines):
-        text = line_to_text(line)
-        print("  Line " + str(i) + ": [" + text + "]")
+def parse_schedule(text):
+    lines = [' '.join(line.split()) for line in normalize(text).splitlines() if line.strip()]
+    header = GROUP.fullmatch(lines[0]) if lines else None
+    if not header or '-'.join(header.groups()) != MY_GROUP:
+        raise ValueError('Expected upper-left group ' + MY_GROUP)
     pairs = []
-    for line in lines:
-        text = line_to_text(line)
-        m = re.match(r"^([1-6])\s*[.]\s*(.*)", text)
-        if not m:
+    previous = 0
+    for line in lines[1:]:
+        if GROUP.match(line):
+            break
+        if 'обед' in line.lower():
             continue
-        num = int(m.group(1))
-        subj_raw = m.group(2).strip()
-        print("  Pair " + str(num) + ": [" + subj_raw + "]")
-        base, room = extract_room_and_base(subj_raw)
-        subj, room, to = apply_rules(base, room)
-        start, end = to if to else BELLS.get(str(num), ("--:--", "--:--"))
-        display = subj
-        if room and room not in subj:
-            display = subj + " (" + room + ")"
-        pairs.append({
-            "num": num,
-            "start": start,
-            "end": end,
-            "subject": display,
-            "room": room
-        })
+        match = re.fullmatch(r'([1-6])\s*[.)]\s*(.+)', line)
+        if not match:
+            raise ValueError('Unrecognized line: ' + line)
+        num = int(match[1])
+        if previous and num != previous + 1:
+            raise ValueError('Missing or duplicate lesson')
+        base, room = extract_room_and_base(match[2])
+        subject, room, override = apply_rules(base, room)
+        if not base or not re.search('[А-Яа-яЁё]{2}', subject):
+            raise ValueError('Invalid subject: ' + line)
+        if previous == 2 and num == 3:
+            pairs.append(dict(num=0, start=BELLS[2][1], end=BELLS[3][0], subject='Обед', room=None))
+        start, end = override or BELLS[num]
+        if room and not subject.endswith(' ' + room):
+            subject += f' ({room})'
+        pairs.append(dict(num=num, start=start, end=end, subject=subject, room=room))
+        previous = num
+    if not any(p['num'] and p['subject'] != 'Окно' for p in pairs):
+        raise ValueError('No lessons')
     return pairs
 
 
-def main():
-    img_path = fetch_image()
-    print("Using image: " + img_path)
-    img = Image.open(img_path).convert("L")
-    w, h = img.size
-    img = img.resize((w * 2, h * 2), Image.LANCZOS)
-    words = get_all_words(img)
-    print("Total words: " + str(len(words)))
-    block = find_group_block(words)
-    if block is None:
-        pairs = []
-    else:
-        pairs = parse_schedule(words, block)
-    print("\n=== FINAL ===")
-    for p in pairs:
-        print("  " + str(p["num"]) + ". " + p["start"] + "-" + p["end"] + " " + p["subject"])
-    msk = timezone(timedelta(hours=3))
-    result = {
-        "pairs": pairs,
-        "last_updated": datetime.now(msk).strftime("%H:%M")
-    }
-    Path("schedule.json").write_text(
-        json.dumps(result, ensure_ascii=False, indent=2),
-        encoding="utf-8"
-    )
-    print("\nDone: " + str(len(pairs)) + " pairs")
+def ocr(image, scale):
+    enlarged = image.resize((image.width * scale, image.height * scale), Image.Resampling.LANCZOS)
+    return pytesseract.image_to_string(enlarged, lang='rus', config='--psm 6')
 
 
-if __name__ == "__main__":
-    main()
+def recognize(image):
+    header, cell = crop_table(image)
+    for scale in (2, 3):
+        try:
+            return parse_date(ocr(header, scale)), parse_schedule(ocr(cell, scale))
+        except ValueError as exc:
+            print('OCR:', exc)
+    raise ValueError('Unable to verify schedule')
+
+
+def update(image, path=Path('schedule.json')):
+    day, pairs = recognize(image)
+    now = datetime.now(MSK)
+    old = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+    if day < now.date() or day.isoformat() < old.get('date', ''):
+        raise ValueError('Stale schedule: ' + day.isoformat())
+    result = dict(group=MY_GROUP, date=day.isoformat(), pairs=pairs)
+    if old.get('updated_at') and all(old.get(k) == v for k, v in result.items()):
+        print('Schedule unchanged')
+        return
+    result.update(updated_at=now.isoformat(timespec='seconds'), last_updated=now.strftime('%H:%M'))
+    tmp = path.with_suffix('.json.tmp')
+    tmp.write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    tmp.replace(path)
+    print(result)
+
+
+if __name__ == '__main__':
+    update(fetch_image())
